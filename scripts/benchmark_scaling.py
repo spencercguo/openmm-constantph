@@ -219,7 +219,7 @@ def _attach_constant_ph_force(
     # so even 100 sites remain safely neutralized within [-0.5, +0.5] * n_buffers
     q0 = [-0.21, 0.09, 0.09, 0.75, -0.55, -0.61, 0.44]
     q1 = [-0.21, 0.09, 0.09, 0.75, -0.56, -0.66, 0.40]  # sum = -0.10 e
-    coeffs = [-18.677, 587.47, -210.99, 225.81]
+    coeffs = [0.0]
 
     g_res = cph.addGroupType("SITE", 1, q0)
     cph.setGroupTypeStateParameters(g_res, 0, q1, 4.25, coeffs)

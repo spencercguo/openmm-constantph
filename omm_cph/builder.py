@@ -643,6 +643,10 @@ class ConstantPHBuilder:
                     custom_nb.addParticle([0.0, 0.0, buf_spec.c12_nonwater])
                     active_partners.add(pidx)
 
+            for e_idx in range(nonbonded_force.getNumExceptions()):
+                ep1, ep2, _, _, _ = nonbonded_force.getExceptionParameters(e_idx)
+                custom_nb.addExclusion(int(ep1), int(ep2))
+
             custom_nb.addInteractionGroup(buf_set, active_partners)
             system.addForce(custom_nb)
         else:
@@ -825,6 +829,23 @@ class ConstantPHBuilder:
             coulomb14_scale=coulomb14_scale,
             cph_force=cph,
         )
+
+        # Ensure every CustomNonbondedForce in the system has identical exclusions
+        nb_exclusions = set()
+        for e_idx in range(nonbonded_force.getNumExceptions()):
+            ep1, ep2, _, _, _ = nonbonded_force.getExceptionParameters(e_idx)
+            a, b = int(ep1), int(ep2)
+            nb_exclusions.add((a, b) if a < b else (b, a))
+        for f_idx in range(system.getNumForces()):
+            force = system.getForce(f_idx)
+            if isinstance(force, openmm.CustomNonbondedForce):
+                existing = set()
+                for ex_i in range(force.getNumExclusions()):
+                    p1, p2 = force.getExclusionParticles(ex_i)
+                    a, b = int(p1), int(p2)
+                    existing.add((a, b) if a < b else (b, a))
+                for a, b in sorted(nb_exclusions - existing):
+                    force.addExclusion(a, b)
 
         if attach_to_system:
             system.addForce(cph)

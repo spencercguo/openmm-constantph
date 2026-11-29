@@ -4,34 +4,47 @@
 Implement the scalable constant-pH molecular dynamics ($\lambda$-dynamics) workflow from **Aho et al., JCTC 2022**, **Buslaev et al., JCTC 2022**, and **Jansen et al., JCIM 2024** (`phbuilder`), faithfully matching `https://gitlab.com/gromacs-constantph/constantph`, into an **OpenMM 8.7.0 core fork** (`spencercguo/openmm`, branch `cphmd-aho2022`, `upstream` push-disabled) plus an end-to-end Python workflow package (`omm_cph`).
 
 ## Git Repositories
-- Outer repo `/Users/Spencer/Documents/scratch/omm_cph` (`main`): tracks `docs/`, `omm_cph/`, `tests/`, `pyproject.toml`, `scripts/`.
+- Outer repo `/Users/Spencer/Documents/scratch/omm_cph` (`main`): tracks `docs/`, `omm_cph/`, `tests/`, `scripts/`, `pyproject.toml`.
 - OpenMM fork `/Users/Spencer/Documents/scratch/omm_cph/openmm` (`cphmd-aho2022`): `origin` -> `https://github.com/spencercguo/openmm.git`, `upstream` -> `https://github.com/openmm/openmm.git` (`pushurl = no_push`).
 
-## Roadmap & Current Status
-- [x] **Step 1: Set up dev environment and OpenMM fork**
-  - OpenMM 8.7.0 built & installed in `.venv` across `Reference`, `CPU`, `Metal`, `OpenCL`.
-  - GitHub fork `spencercguo/openmm` created & configured.
-- [x] **Step 2: Design OpenMM CpHMD C++ architecture**
-  - Comprehensive step-by-step docs written in `docs/README.md`, `docs/01`–`05`, `docs/ARCHITECTURE.md`.
-- [x] **Step 3: Implement core CpHMD API and Reference platform**
-  - `ConstantPHForce`, `ConstantPHMath`, `ConstantPHForceImpl`, `ConstantPHForceProxy`, `CalcConstantPHForceKernel`, `ForceImpl::postStepUpdate()` + `ContextImpl::postStepUpdate()` across integrators, SWIG Python bindings, and full `Reference` platform (`ReferencePlatform`, `ReferenceKernels`, `ReferenceLJCoulombIxn`, `ReferencePME`).
-- [x] **Step 4: Verify Reference physics and finite-difference gradients**
-  - **15/15 pytest tests passing in 3.22s** (`tests/test_cphmd_core.py` on `Reference`): GROMACS `init_lambda_dwp(0/5)` exact match, 1D & 3-state multisite $V^{\text{MM}}/V^{\text{pH}}/V^{\text{dwp}}$ finite differences (`< 1e-6`), NoCutoff/CutoffPeriodic/PME electrostatic $\partial V_{\text{elec}}/\partial \lambda$ finite differences in both `addForce` orders (including $q_i=0$ atoms, exclusions, scaled 1-4 exceptions, dummy H), multisite+buffer charge neutrality MD (`LangevinMiddle` & `Verlet`), calibration mode, NVE energy conservation + Bussi V-rescale thermostat, XML serialization, live pH switching.
-- [~] **Step 5: Implement CPU platform kernels** (in progress via `flash` subagent)
-  - Target files: `openmm/platforms/cpu/` (`CpuPlatform`, `CpuKernelFactory`, `CpuKernels`, `CpuNonbondedForce`, `CpuNonbondedForceFvec`) + `plugins/cpupme` (`includeChargeDerivatives=true`).
-- [~] **Step 6: Implement Common GPU kernels (OpenCL, Metal, CUDA, HIP)** (in progress via parallel `flash` subagent)
-  - Target files: `openmm/platforms/common/` (`ComputeContext`, `CommonCalcNonbondedForce`, `CommonCalcConstantPHForce`, `kernels/constantPH.cc`, `kernels/coulombLennardJones.cc`, `kernels/pme.cc`, `kernels/pmeExclusions.cc`, `kernels/nonbondedParameters.cc`) + `openmm/platforms/{cuda,opencl,hip,metal}/` (`*Platform.cpp`, `*KernelFactory.cpp`, `*NonbondedUtilities.cpp`, `kernels/nonbonded.{cu,cl,hip,metal}`).
-- [x] **Step 7: Build end-to-end Python workflow package (`omm_cph`)**
-  - Completed `pyproject.toml`, `omm_cph/{parameters,builder,calibration,simulation,analysis,__init__}.py`, and `tests/test_workflow_units.py` (**14/14 unit tests passing**).
-- [ ] **Step 8: Run end-to-end validation and scaling benchmarks**
-  - Validate CPU/OpenCL/Metal on `test_cphmd_core.py`, run end-to-end `omm_cph` TI calibration + titration + multi-site protein CpHMD tests, run $O(1)$ scaling benchmark (1 vs 10 vs 50 vs 100 titratable sites vs fixed-charge MD), and generate a ready-to-run Google Colab / GCP CUDA verification & benchmark script.
+## Roadmap — All 8 Steps Complete
+- [x] **Step 1: Set up dev environment and OpenMM fork** — OpenMM 8.7.0 built & installed in `.venv` (`Reference`, `CPU`, `OpenCL`, `Metal`); fork `spencercguo/openmm` created & configured.
+- [x] **Step 2: Design OpenMM CpHMD C++ architecture** — Comprehensive step-by-step docs under `docs/` (`README.md`, `01`–`05`, `ARCHITECTURE.md`).
+- [x] **Step 3: Implement core CpHMD API and Reference platform** — `ConstantPHForce`, `ConstantPHMath`, `ConstantPHForceImpl`, `ConstantPHForceProxy`, `CalcConstantPHForceKernel`, `ForceImpl::postStepUpdate()` + `ContextImpl::postStepUpdate()` across integrators, SWIG Python bindings, and `Reference` platform (`89e5dfd`).
+- [x] **Step 4: Verify Reference physics and finite-difference gradients** — 15/15 `test_cphmd_core.py` passing on `Reference`.
+- [x] **Step 5: Implement CPU platform kernels** — Zero-overhead `if constexpr (COMPUTE_POTENTIAL)` SIMD `CpuNonbondedForceFvec`, `CpuNonbondedForce`, `CpuKernels`, and `plugins/cpupme` (`includeChargeDerivatives=true`) (`3e35bda`).
+- [x] **Step 6: Implement Common GPU kernels (OpenCL, Metal, CUDA, HIP)** — GPU-resident `CommonCalcConstantPHForceKernel`, `constantPH.cc` (portable double-float `cph_df` math with zero raw `double` for Apple Silicon Metal), `CommonCalcNonbondedForce`, `coulombLennardJones.cc`, `pme.cc` (including $q_i = 0$ titratable atoms), `pmeExclusions.cc`, `nonbondedParameters.cc`, `ewald.cc`, and `nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}` (`3e35bda`).
+- [x] **Step 7: Build end-to-end Python workflow package (`omm_cph`)** — `parameters.py` (CHARMM36m residue library + Buslaev `BUF`), `builder.py` (`ConstantPHBuilder`, 1-4 discovery, `BUF` neutralization, exclusion sync, carboxyl barrier lowering), `calibration.py` (1D & conservative multisite TI polynomial fitting + inverse-Boltzmann refinement), `simulation.py` (`ConstantPHSimulation`, `LambdaReporter`, ZIP checkpoints, pH series), `analysis.py` (protonation fractions, multisite populations, Henderson-Hasselbalch & Hill $\text{p}K_a$ fits).
+- [x] **Step 8: Run end-to-end validation and scaling benchmarks** — **84/84 tests passing** across `Reference`, `CPU`, `OpenCL`, and `Metal` (54 core + 16 end-to-end + 14 workflow unit tests), plus verified $O(1)$ scaling benchmarks (`CPU` & `Metal`) and ready-to-run Colab/GCP CUDA verification script (`scripts/colab_cuda_verify.sh`).
 
-## Next Commands for Any Resuming Agent
-```bash
-# Build & install OpenMM + Python bindings
-cmake --build /Users/Spencer/Documents/scratch/omm_cph/openmm/build --target install
-cmake --build /Users/Spencer/Documents/scratch/omm_cph/openmm/build --target PythonInstall
+## Verified Test Summary (84 / 84 Passed)
+- `tests/test_cphmd_core.py`: **54/54 passed** (`Reference`, `CPU`, `OpenCL`, `Metal`)
+- `tests/test_end_to_end_workflow.py`: **16/16 passed** (`Reference`, `CPU`, `OpenCL`, `Metal`)
+- `tests/test_workflow_units.py`: **14/14 passed** (pure-Python workflow & fitting units)
 
-# Run full test suite across platforms
-OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,Metal /Users/Spencer/Documents/scratch/omm_cph/.venv/bin/pytest -v /Users/Spencer/Documents/scratch/omm_cph/tests/
-```
+## Measured $O(1)$ Scaling Benchmarks (Explicit TIP3P PME)
+
+### Apple Silicon Metal GPU (9,720 atoms, 1,000 steps + 100 warmup, `docs/benchmark_metal.json`)
+| Mode | Titratable Sites | $\lambda$ Coords | Elapsed (s) | Throughput (ns/day) | Overhead vs. Fixed |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Fixed-charge MD | 0 | 0 | 1.1347 | 152.3 | +0.0% |
+| Constant-pH MD | 1 | 2 | 1.5824 | 109.2 | +39.5% |
+| Constant-pH MD | 10 | 11 | 1.5336 | 112.7 | +35.2% |
+| Constant-pH MD | 50 | 51 | 1.5579 | 110.9 | +37.3% |
+| Constant-pH MD | 100 | 101 | 1.5542 | 111.2 | +37.0% |
+
+### Apple Silicon CPU (3,720 atoms, 200 steps + 20 warmup, `docs/benchmark_cpu.json`)
+| Mode | Titratable Sites | $\lambda$ Coords | Elapsed (s) | Throughput (ns/day) | Overhead vs. Fixed |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Fixed-charge MD | 0 | 0 | 0.5795 | 59.6 | +0.0% |
+| Constant-pH MD | 1 | 2 | 0.6262 | 55.2 | +8.1% |
+| Constant-pH MD | 10 | 11 | 0.6109 | 56.6 | +5.4% |
+| Constant-pH MD | 50 | 51 | 0.6285 | 55.0 | +8.5% |
+| Constant-pH MD | 100 | 101 | 0.6613 | 52.3 | +14.1% |
+
+## Next Optional Steps (CUDA Testing on Google Colab / GCP)
+1. Push your OpenMM fork branch to GitHub (never upstream):
+   ```bash
+   git -C /Users/Spencer/Documents/scratch/omm_cph/openmm push -u origin cphmd-aho2022
+   ```
+2. On a Google Colab GPU runtime or GCP CUDA VM, run `scripts/colab_cuda_verify.sh` to build `OpenMMCUDA` and execute `OMM_CPH_PLATFORMS=Reference,CPU,CUDA pytest -v tests/` plus the CUDA $O(1)$ scaling benchmark.

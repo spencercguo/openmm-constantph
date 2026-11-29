@@ -1,0 +1,56 @@
+{
+  "platform": "CPU",
+  "n_waters": 1000,
+  "steps": 200,
+  "warmup_steps": 20,
+  "dt_ps": 0.002,
+  "cutoff_nm": 0.9,
+  "n_buffers": 20,
+  "results": [
+    {
+      "mode": "Fixed-charge MD",
+      "n_sites": 0,
+      "n_lambda_coords": 0,
+      "total_atoms": 3720,
+      "elapsed_s": 0.5795315409777686,
+      "ns_per_day": 59.63437286207302,
+      "overhead_pct": 0.0
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 1,
+      "n_lambda_coords": 2,
+      "total_atoms": 3720,
+      "elapsed_s": 0.6262294590123929,
+      "ns_per_day": 55.18743888941844,
+      "overhead_pct": 8.057873425808188
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 10,
+      "n_lambda_coords": 11,
+      "total_atoms": 3720,
+      "elapsed_s": 0.6108562080189586,
+      "ns_per_day": 56.57632605892645,
+      "overhead_pct": 5.405170353340892
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 50,
+      "n_lambda_coords": 51,
+      "total_atoms": 3720,
+      "elapsed_s": 0.6285076659987681,
+      "ns_per_day": 54.98739612838349,
+      "overhead_pct": 8.450985245491278
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 100,
+      "n_lambda_coords": 101,
+      "total_atoms": 3720,
+      "elapsed_s": 0.6612922500353307,
+      "ns_per_day": 52.26131108924016,
+      "overhead_pct": 14.10806889295754
+    }
+  ]
+}

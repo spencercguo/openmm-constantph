@@ -1,0 +1,56 @@
+{
+  "platform": "Metal",
+  "n_waters": 3000,
+  "steps": 1000,
+  "warmup_steps": 100,
+  "dt_ps": 0.002,
+  "cutoff_nm": 0.9,
+  "n_buffers": 20,
+  "results": [
+    {
+      "mode": "Fixed-charge MD",
+      "n_sites": 0,
+      "n_lambda_coords": 0,
+      "total_atoms": 9720,
+      "elapsed_s": 1.1347255409928039,
+      "ns_per_day": 152.2835203381536,
+      "overhead_pct": 0.0
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 1,
+      "n_lambda_coords": 2,
+      "total_atoms": 9720,
+      "elapsed_s": 1.5824149579857476,
+      "ns_per_day": 109.20018110796724,
+      "overhead_pct": 39.45354192003535
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 10,
+      "n_lambda_coords": 11,
+      "total_atoms": 9720,
+      "elapsed_s": 1.533608291996643,
+      "ns_per_day": 112.67544711500443,
+      "overhead_pct": 35.15235504920821
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 50,
+      "n_lambda_coords": 51,
+      "total_atoms": 9720,
+      "elapsed_s": 1.5579284580308013,
+      "ns_per_day": 110.9165180912201,
+      "overhead_pct": 37.2956192268066
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 100,
+      "n_lambda_coords": 101,
+      "total_atoms": 9720,
+      "elapsed_s": 1.5542262499802746,
+      "ns_per_day": 111.18072417203935,
+      "overhead_pct": 36.96935460009453
+    }
+  ]
+}
