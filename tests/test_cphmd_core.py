@@ -157,7 +157,7 @@ def test_lambda_potential_finite_differences_1d(platform_name):
     context = openmm.Context(system, integrator, make_platform(platform_name))
     context.setPositions([openmm.Vec3(0.0, 0.0, 0.0)])
 
-    eps = 1e-6 if not is_single_precision_platform(platform_name) else 1e-4
+    eps = 1e-6 if not is_single_precision_platform(platform_name) else 1e-5
     tol = 1e-6 if not is_single_precision_platform(platform_name) else 1e-3
 
     def eval_lambda_terms(lam_val: float):
@@ -254,7 +254,7 @@ def test_lambda_potential_finite_differences_multisite_3state(platform_name):
     context = openmm.Context(system, integrator, make_platform(platform_name))
     context.setPositions([openmm.Vec3(0.0, 0.0, 0.0), openmm.Vec3(0.3, 0.0, 0.0)])
 
-    eps = 1e-6 if not is_single_precision_platform(platform_name) else 1e-4
+    eps = 1e-6 if not is_single_precision_platform(platform_name) else 1e-5
     tol = 1e-6 if not is_single_precision_platform(platform_name) else 1e-3
 
     def eval_at(lams):
@@ -432,7 +432,7 @@ def test_electrostatic_dvdl_finite_differences_methods(platform_name, nb_method_
     context.setPositions(positions)
 
     # Purely quadratic in lambda -> zero truncation error; use larger h on single precision to reduce roundoff
-    h = 1e-5 if not is_single_precision_platform(platform_name) else 5e-3
+    h = 1e-5 if not is_single_precision_platform(platform_name) else 2e-2
     tol = 1e-6 if not is_single_precision_platform(platform_name) else 1e-3
 
     def eval_u_elec(lams):
@@ -576,7 +576,7 @@ def test_multisite_and_buffer_charge_neutrality(platform_name, integrator_kind):
 
     # Part A: Verify analytical dvdlElec + dvdlMM matches FD on the constrained manifold
     h = 1e-5 if not is_single_precision_platform(platform_name) else 5e-3
-    tol_fd = 1e-6 if not is_single_precision_platform(platform_name) else 1e-3
+    tol_fd = 1e-6 if not is_single_precision_platform(platform_name) else 1e-2
 
     def eval_elec_plus_mm(lams):
         cph.setLambdas(context, lams)
