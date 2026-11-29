@@ -46,7 +46,11 @@ def _unwrap_quantity(val: Any, unit_attr: str) -> float:
     if hasattr(val, "value_in_unit"):
         import openmm.unit as unit
 
-        return float(val.value_in_unit(getattr(unit, unit_attr)))
+        if unit_attr == "elementary_charge**2":
+            target = unit.elementary_charge ** 2
+        else:
+            target = getattr(unit, unit_attr)
+        return float(val.value_in_unit(target))
     return float(val)
 
 
@@ -605,8 +609,8 @@ class ConstantPHBuilder:
 
             custom_nb = openmm.CustomNonbondedForce(
                 "c12/r^12 - c6/r^6;"
-                "c12 = is_buf1*c12_2 + (1 - is_buf1)*c12_1*is_buf2;"
-                "c6 = is_buf1*c6_2 + (1 - is_buf1)*c6_1*is_buf2"
+                "c12 = is_buf1*c122 + (1 - is_buf1)*c121*is_buf2;"
+                "c6 = is_buf1*c62 + (1 - is_buf1)*c61*is_buf2"
             )
             custom_nb.addPerParticleParameter("is_buf")
             custom_nb.addPerParticleParameter("c6")
