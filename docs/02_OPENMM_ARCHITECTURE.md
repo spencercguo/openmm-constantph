@@ -53,13 +53,13 @@ Public `Force` subclass storing:
 - **Live `Context` accessors/mutators**: `getLambdas`, `setLambdas`, `getLambdaVelocities`, `setLambdaVelocities`, `getDvdl`, `getDvdlComponents`, `getLambdaPotentialEnergies`, `getElectrostaticPotentials`, `updateParametersInContext`.
 - **Static helper**: `ConstantPHForce::computeDwpParameters(barrier)`.
 
-### 2.2 `ConstantPHMath` (`openmmapi/include/openmm/internal/ConstantPHMath.h`, `src/ConstantPHMath.cpp`)
-Platform-agnostic C++17 math engine shared by Reference, CPU, and Common host-side initialization:
-- `ConstantPHCoordinateState` & `ConstantPHSystemState` structs (including precomputed `C`, `C0`, `A_inv`, `titratableAtoms`, `particleToTitratableIndex`, `scaled14Exceptions`, and `std::mt19937_64 rng`).
-- Exact implementations of `initLambdaDwp`, `dwpPotential`, `dwpDvdl`, `pHPotential`, `pHDvdl`, `calcPowerComponents`, `calcIntPowerComponents`, `eval1DPolynomial`, `eval1DIntPolynomial`, `evalMultisitePolynomial`, `evalMultisiteIntPolynomial`, `computeMultisiteMaxPolyDegree`, `initializeSystemState`, `computeAtomCharges`, `evaluateLambdaForcesAndEnergies`, and `stepLambdaDynamics`.
+- `ConstantPHMath` (`openmmapi/include/openmm/internal/ConstantPHMath.h`, `src/ConstantPHMath.cpp`):
+  - `ConstantPHCoordinateState` & `ConstantPHSystemState` structs (including precomputed `C`, `C0`, `A_inv`, `titratableAtoms`, `particleToTitratableIndex`, `scaled14Exceptions`, and `std::mt19937_64 rng`).
+  - Exact implementations of `initLambdaDwp` (matching GROMACS single-precision `float` iterative solver), `dwpPotential`, `dwpDvdl`, `pHPotential`, `pHDvdl`, `calcPowerComponents`, `calcIntPowerComponents`, `eval1DPolynomial`, `eval1DIntPolynomial`, `evalMultisitePolynomial`, `evalMultisiteIntPolynomial` (and Euler's homogeneous ray line integral for conservative multisite $V^{\text{MM}}$ without double-counting cross-terms), `computeMultisiteMaxPolyDegree`, `initializeSystemState`, `computeAtomCharges`, `evaluateLambdaForcesAndEnergies`, and `stepLambdaDynamics`.
 
 ### 2.3 Serialization & SWIG Python Units
 - `serialization/include/openmm/serialization/ConstantPHForceProxy.h` & `serialization/src/ConstantPHForceProxy.cpp`, registered in `SerializationProxyRegistration.cpp`: full XML roundtrip for all global settings, group types, state parameters, sites, and scaled 1-4 exceptions.
+- `wrappers/python/src/swig_doxygen/swigInputBuilder.py` (line 675): fixed `NO_OUTPUT_ARGS` lookup to check the 3-tuple `(shortClassName, methName, pName)`. *(Note: if `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` is enabled in the future, `'static std::vector<double> OpenMM::ConstantPHForce::computeDwpParameters'` must be added to `skipMethods` in `wrappers/generateWrappers.py`.)*
 - `wrappers/python/src/swig_doxygen/swigInputConfig.py`:
   - Hides `CalcConstantPHForceKernel` from Python SWIG exposure.
   - Marks `context`-accepting methods (`getLambdas`, `setLambdas`, `getLambdaVelocities`, `setLambdaVelocities`, `getDvdl`, `getDvdlComponents`, `getLambdaPotentialEnergies`, `getElectrostaticPotentials`, `updateParametersInContext`).
@@ -100,20 +100,23 @@ Defines the platform kernel interface (`"CalcConstantPHForce"`):
 A single implementation in `platforms/common/` covers **CUDA**, **OpenCL**, **HIP**, and **Apple Silicon Metal**:
 
 1. **Shared `ComputeContext` state**:
-   - `ComputeContext` (`platforms/common/include/openmm/common/ComputeContext.h`) holds optional ConstantPH buffers (e.g., `phPotentialsBuffer` in fixed-point `mm_ulong` or `real`, `titratableAtomsDevice`, flag `hasConstantPH`) so `CommonCalcNonbondedForceKernel` and `CommonCalcConstantPHForceKernel` share device memory directly.
-2. **Direct-space Coulomb + $\phi_i$ (`coulombLennardJones.cc` + `nonbonded.{cu,cl,hip,metal}`)**:
-   - Guarded by `#ifdef COMPUTE_ELECTROSTATIC_POTENTIALS`: inside the fused LJ+Coulomb tile loop, when `atom1` or `atom2` is active, accumulate $\phi_i \mathrel{+}= f_{\text{el}} q_j \frac{\operatorname{erfc}(\alpha r)}{r}$ (or RF / NoCutoff) into thread-local registers and flush atomically into `phPotentialsBuffer` once per tile!
+   - `ComputeContext` (`platforms/common/include/openmm/common/ComputeContext.h`) holds shared ConstantPH state (`hasConstantPH`, `electrostaticPotential` / `phiBuffer` in 64-bit fixed-point `mm_ulong`, `isTitratableAtom` / `isTitratable`, `updateNonbondedFromGpuTitratableChargesCallback`, `finalizeNonbondedPhiCallback`, `finalizeConstantPHPostPmeCallback`) so `CommonCalcNonbondedForceKernel` and `CommonCalcConstantPHForceKernel` share device memory directly.
+   - `CommonCalcNonbondedForceKernel::commonInitialize` (`CommonCalcNonbondedForce.cpp:516`) disables `useCpuPme` whenever `hasConstantPH` is true so PME reciprocal $\phi_i$ gather always stays on-device in `pme.cc`.
+2. **Direct-space Coulomb + $\phi_i$ (`coulombLennardJones.cc` + `nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}`)**:
+   - Guarded by `#ifdef COMPUTE_ELECTROSTATIC_POTENTIAL`: inside the fused LJ+Coulomb tile loop, accumulate $\phi_i \mathrel{+}= f_{\text{el}} q_j \frac{\operatorname{erfc}(\alpha r)}{r}$ (or RF / NoCutoff) into thread-local registers (`localPhi`) and flush atomically into `phiBuffer` once per tile.
 3. **PME Reciprocal B-spline Gather (`pme.cc`)**:
-   - `gridInterpolateForce` computes `yzValue` ($= \sum_{i_y, i_z} \theta_y \theta_z \Phi_{\text{grid}}$) alongside `yzDerivY`, `yzDerivZ` (see `pme.cc:332–351`).
-   - Instead of launching a second full PME gather pass (or skipping `if (q == 0) continue;`), when `COMPUTE_ELECTROSTATIC_POTENTIALS` is active, we only skip the `q == 0` guard for titratable atoms and reuse `dx * yzValue` already computed from the same `pmeGrid` loads to write $\phi_i^{\text{rec}} = f_{\text{el}} \sum_{i_x} \theta_x\, \text{yzValue}$!
-4. **PME Exclusions & Scaled 1-4 (`pmeExclusions.cc`, `nonbondedExceptions.cc`)**:
-   - Accumulate $-f_{\text{el}} q_j \frac{\operatorname{erf}(\alpha r)}{r}$ for exclusions and $+f_{\text{el}} \frac{s_{14} q_j}{r}$ for scaled 1-4 pairs involving titratable atoms.
-5. **Zero-PCIe-sync GPU $\lambda$-dynamics (`platforms/common/src/kernels/constantPH.cc`)**:
+   - `gridInterpolateForce` computes `yzValue` ($= \sum_{i_y, i_z} \theta_y \theta_z \Phi_{\text{grid}}$) alongside `yzDerivY`, `yzDerivZ`.
+   - When `COMPUTE_ELECTROSTATIC_POTENTIAL` is active (and `!USE_LJPME`), `gridInterpolateForce` skips the `q == 0` guard when `isTitratable[atom] != 0` and reuses `dx * yzValue` from the same `pmeGrid` loads to accumulate $\phi_i^{\text{rec}} = f_{\text{el}} \sum_{i_x} \theta_x\, \text{yzValue}$.
+   - **Metal `rewriteKernelArgs` constraint**: `gridInterpolateForce`'s parameter list (`pme.cc:263-267`) uses nested `#ifdef COMPUTE_ELECTROSTATIC_POTENTIAL` / `#ifndef USE_LJPME` rather than `#if defined(...)` because `MetalContext::rewriteKernelArgs` (`MetalContext.cpp:344-345`) matches `KERNEL void[\s\S]*?\(([\s\S]*?)\)` and truncates at `)`.
+4. **PME Exclusions & Scaled 1-4 (`pmeExclusions.cc`, `nonbondedParameters.cc`, `ewald.cc`)**:
+   - Accumulate $-f_{\text{el}} q_j \frac{\operatorname{erf}(\alpha r)}{r}$ for exclusions, $+f_{\text{el}} \frac{s_{14} q_j}{r}$ for scaled 1-4 pairs, plus self and neutralizing plasma contributions for titratable atoms.
+5. **Zero-PCIe-sync GPU $\lambda$-dynamics (`CommonCalcConstantPHForceKernel` + `platforms/common/src/kernels/constantPH.cc`)**:
+   - **Portable double-float math (`cph_df`)**: `constantPH.cc` uses native `double` only when `USE_DOUBLE_PRECISION` is defined and portable double-float (`float2` `cph_df`) otherwise—with **zero raw `double`**—because Apple Silicon Metal does not support `double` in shaders.
    - During production MD (`postStepUpdate`), GPU kernels:
-     1. Reduce $\phi_i \cdot \Delta q_i$ over titratable/buffer atoms (handling atom reordering via `ComputeContext::getAtomIndex()` / `atomIndexDevice`, because OpenMM reorders `posq` into Hilbert/spatial order!).
-     2. Evaluate $V^{\text{MM}}$, $V^{\text{pH}}$, $V^{\text{dwp}}$ and their derivatives.
+     1. Reduce $\phi_i \cdot \Delta q_i$ over titratable/buffer atoms (handling OpenMM's spatial atom reordering via `atomIndexDevice`).
+     2. Evaluate $V^{\text{MM}}$ (using Euler's homogeneous ray integral for multisite residues), $V^{\text{pH}}$, $V^{\text{dwp}}$ and their derivatives.
      3. Step $\lambda, v_\lambda$, apply collective Bussi thermostat + precomputed Gram-inverse constraint projection, and check bounds.
-     4. Scatter updated charges $q_a(\boldsymbol{\lambda})$ directly into `posq[reorderedAtom].w` (or `charges[]` + `baseParticleParams`) and updated $s_{14} q_i q_j$ into `exceptionParams` + `exclusionParams` on-device — **zero host–device transfer per MD step!**
+     4. Scatter updated charges $q_a(\boldsymbol{\lambda})$ and updated $s_{14} q_i q_j$ directly on-device into `NonbondedForce` buffers — **zero host–device transfer per MD step!**
 
 ---
 

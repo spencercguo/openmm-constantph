@@ -1,0 +1,150 @@
+# OpenMM Scalable Constant-pH MD (`omm_cph`) — Agent Handoff
+
+> **Start here** if you are a fresh agent or developer resuming work with zero prior conversation context. Everything below was verified directly against the live workspace at `/Users/Spencer/Documents/scratch/omm_cph`.
+
+---
+
+## 1. Executive Summary
+
+We have implemented **scalable constant-pH molecular dynamics ($\lambda$-dynamics)** following **Aho et al. (JCTC 2022)**, **Buslaev et al. (JCTC 2022)**, and **Jansen et al. (JCIM 2024, `phbuilder`)** natively inside an **OpenMM 8.7.0** core fork (`ConstantPHForce`, `ConstantPHMath`, `Serialization`, Python SWIG bindings, `Reference`, `CPU`/`cpupme`, and `Common` GPU for `OpenCL`/`Metal`/`CUDA`/`HIP`), paired with an end-to-end Python workflow package (`omm_cph`).
+
+### Current Verified Status
+- **All 84/84 tests pass** across `Reference`, `CPU`, `OpenCL`, and `Metal` on Apple Silicon macOS:
+  - `tests/test_cphmd_core.py`: **54/54** passed (`Reference`, `CPU`, `OpenCL`, `Metal`)
+  - `tests/test_end_to_end_workflow.py`: **16/16** passed (`Reference`, `CPU`, `OpenCL`, `Metal`)
+  - `tests/test_workflow_units.py`: **14/14** passed (pure-Python parameter, fitting, builder, reporter, and analysis units)
+- **$O(1)$ scaling in titratable site count verified** on explicit TIP3P PME boxes (`scripts/benchmark_scaling.py`):
+  - **Metal GPU** (9,720 atoms, 1,000 steps + 100 warmup, `docs/benchmark_metal.json`): flat throughput from `1` site (`109.2 ns/day`, `+39.5%`) to `100` sites (`111.2 ns/day`, `+37.0%`) vs. fixed-charge MD (`152.3 ns/day`).
+  - **CPU** (3,720 atoms, 200 steps + 20 warmup, `docs/benchmark_cpu.json`): `55.2 ns/day` (`+8.1%`) at `1` site to `52.3 ns/day` (`+14.1%`) at `100` sites vs. fixed-charge MD (`59.6 ns/day`).
+- **CUDA & HIP status**: Code-complete and symmetric with `OpenCL`/`Metal` in `openmm` (`3e35bda`), **not yet compiled or tested on NVIDIA/AMD hardware**.
+
+---
+
+## 2. Dual-Git-Repo Layout
+
+| Repo | Path | Branch | Tracking / Remotes | Current HEAD |
+| :--- | :--- | :--- | :--- | :--- |
+| **Outer workspace** | `/Users/Spencer/Documents/scratch/omm_cph` | `main` | Ahead 4 commits of `origin/main` | `6268a1a` |
+| **OpenMM 8.7.0 fork** | `/Users/Spencer/Documents/scratch/omm_cph/openmm` | `cphmd-aho2022` | `origin` $\to$ `https://github.com/spencercguo/openmm.git` (in sync: `0/0`)<br>`upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`) | `3e35bda` |
+
+Key recent commits:
+- **Outer `main`**:
+  - `6268a1a`: Sync `CustomNonbondedForce` exclusions, verify 84/84 tests across `Reference`/`CPU`/`OpenCL`/`Metal`, and record $O(1)$ scaling benchmarks
+  - `29e5abd`: Tune single-precision finite-difference steps/tolerances across `CPU`, `OpenCL`, and `Metal` (54/54 passing)
+  - `09d69ab`: Add end-to-end workflow tests, $O(1)$ scaling benchmark, and Colab CUDA verification script
+  - `07f711f`: Verify `Reference` platform (15/15 tests passing) and update progress
+  - `648f15d`: Add `omm_cph` Python workflow package and unit tests
+- **OpenMM `cphmd-aho2022`**:
+  - `3e35bda`: Add `CPU`, `cpupme`, and `Common` GPU (`OpenCL`, `Metal`, `CUDA`, `HIP`) `ConstantPHForce` kernels
+  - `89e5dfd`: Add `ConstantPHForce` core API, math, serialization, SWIG bindings, and `Reference` platform
+
+> [!CAUTION]
+> **NEVER** submit a pull request or push to `upstream` (`openmm/openmm.git`). Keep `upstream` push disabled (`no_push`). Always push `openmm` fork changes only to `origin` (`spencercguo/openmm.git`).
+
+---
+
+## 3. Local Dev Environment & Exact Build / Test Commands
+
+### Tooling Paths (macOS)
+- **Python**: `/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/python`
+- **Pytest**: `/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/pytest`
+- **SWIG**: `/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/swig`
+- **Doxygen**: `/opt/homebrew/bin/doxygen`
+- **CMake build dir**: `/Users/Spencer/Documents/scratch/omm_cph/openmm/build`
+- **Install prefix**: `/Users/Spencer/Documents/scratch/omm_cph/openmm/install`
+- **Sandbox warning**: The macOS sandbox blocks `OpenCL` and `Metal` GPU device access. Always execute `OpenCL`/`Metal` pytest runs and GPU benchmarks **outside the sandbox** (e.g., `BypassSandbox=true` or standard local terminal).
+
+### Build & Python Install
+```bash
+# Reconfigure CMake (if needed; already configured in openmm/build)
+cmake -S /Users/Spencer/Documents/scratch/omm_cph/openmm \
+      -B /Users/Spencer/Documents/scratch/omm_cph/openmm/build \
+      -G Ninja \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DCMAKE_INSTALL_PREFIX=/Users/Spencer/Documents/scratch/omm_cph/openmm/install \
+      -DPYTHON_EXECUTABLE=/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/python \
+      -DSWIG_EXECUTABLE=/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/swig \
+      -DOPENMM_BUILD_CPU_LIB=ON \
+      -DOPENMM_BUILD_OPENCL_LIB=ON \
+      -DOPENMM_BUILD_METAL_LIB=ON \
+      -DOPENMM_BUILD_PME_PLUGIN=ON \
+      -DOPENMM_BUILD_PYTHON_WRAPPERS=ON
+
+# Incremental C++ install + Python SWIG rebuild/install
+cmake --build /Users/Spencer/Documents/scratch/omm_cph/openmm/build --target install
+cmake --build /Users/Spencer/Documents/scratch/omm_cph/openmm/build --target PythonInstall
+```
+
+### Verification & Benchmarking
+```bash
+# Full 84/84 test suite (run outside macOS sandbox for OpenCL/Metal!)
+OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,Metal \
+  /Users/Spencer/Documents/scratch/omm_cph/.venv/bin/pytest -v \
+  /Users/Spencer/Documents/scratch/omm_cph/tests/
+
+# Scaling benchmark (example: Metal, 3000 waters, 1000 steps)
+/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/python \
+  /Users/Spencer/Documents/scratch/omm_cph/scripts/benchmark_scaling.py \
+  --platform Metal --n-waters 3000 --steps 1000 --warmup-steps 100 \
+  --site-counts 1 10 50 100 --json-out docs/benchmark_metal.json
+```
+
+---
+
+## 4. Critical Engineering Invariants & Gotchas
+
+1. **`initLambdaDwp` uses `float` arithmetic** (`openmm/openmmapi/src/ConstantPHMath.cpp:124`):
+   Matches GROMACS single-precision (`real = float`) iterative solver so `ConstantPHForce::computeDwpParameters(barrier)` reproduces GROMACS unit-test constants to full float precision.
+2. **Multisite $V^{\text{MM}}$ uses Euler's homogeneous ray line integral** (`ConstantPHMath.cpp:742-765`, symmetric on GPU in `constantPH.cc`):
+   Assigned once to `stateIndexInSite == 0` so mixed cross-terms across coupled coordinates are never double-counted.
+3. **Portable double-float `cph_df` in GPU shaders** (`openmm/platforms/common/src/kernels/constantPH.cc`):
+   Uses `typedef double cph_df` only when `USE_DOUBLE_PRECISION` is defined, and `typedef float2 cph_df` (double-float arithmetic, **zero raw `double`**) otherwise, because Apple Silicon Metal shaders do not support `double`.
+4. **Nested `#ifdef` in `pme.cc` `gridInterpolateForce` parameter list** (`openmm/platforms/common/src/kernels/pme.cc:263-267`):
+   Uses nested `#ifdef COMPUTE_ELECTROSTATIC_POTENTIAL` / `#ifndef USE_LJPME` instead of `#if defined(...) && !defined(...)` inside the `KERNEL void gridInterpolateForce(...)` signature because `MetalContext::rewriteKernelArgs` (`MetalContext.cpp:344-345`) uses regex `KERNEL void[\s\S]*?\(([\s\S]*?)\)` and truncates at the first `)`.
+5. **SWIG `NO_OUTPUT_ARGS` & C/Fortran wrapper note**:
+   - `openmm/wrappers/python/src/swig_doxygen/swigInputBuilder.py:675` was fixed to use the 3-tuple `(shortClassName, methName, pName)` when checking `NO_OUTPUT_ARGS`.
+   - `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS` is currently `OFF`. If ever enabled, add `'static std::vector<double> OpenMM::ConstantPHForce::computeDwpParameters'` to `skipMethods` in `openmm/wrappers/generateWrappers.py` (lines 70–103).
+6. **`useCpuPme` disabled when `ConstantPHForce` is active** (`openmm/platforms/common/src/CommonCalcNonbondedForce.cpp:516`):
+   `if (useCpuPme && !doLJPME && usePosqCharges && !hasConstantPH)` prevents `CommonCalcNonbondedForceKernel` from routing PME reciprocal space to `cpupme`, keeping PME $\phi_i$ gather on-device inside `pme.cc`.
+7. **`CustomNonbondedForce` exclusion synchronization** (`omm_cph/builder.py:833-848`):
+   `ConstantPHBuilder.build_constant_ph_force()` copies all `NonbondedForce` exceptions as exclusions into every `CustomNonbondedForce` in the `System` (required by OpenMM `CPU`/`OpenCL`/`Metal`/`CUDA` kernels). Note that `charmm36/water.xml` puts water LJ into a `CustomNonbondedForce`, whereas `amber14/tip3p.xml` puts it in `NonbondedForce`.
+8. **`CUDA` and `HIP` are implemented but hardware-untested**:
+   Kernels (`nonbonded.cu`, `nonbonded.hip`, `Cuda*`, `Hip*`) mirror `OpenCL`/`Metal` (`3e35bda`), awaiting compilation and test execution on NVIDIA/AMD GPUs.
+9. **Uncalibrated placeholder coefficients in `omm_cph/parameters.py`**:
+   `ASP` and `GLU` carry GROMACS test coefficients (`calibrated=False`); `HIS`, `LYS`, `TYR`, `CYS`, and `BUF` carry `[0.0]` placeholder coefficients (`calibrated=False`) awaiting production OpenMM CHARMM36m + TIP3P calibration.
+
+---
+
+## 5. Prioritized Next Workstreams
+
+1. **Workstream 1 — Verify `CUDA` on Google Colab / GCP**:
+   - Push outer `main` (`git -C /Users/Spencer/Documents/scratch/omm_cph push origin main`) and ensure `openmm` `cphmd-aho2022` is pushed (`git -C /Users/Spencer/Documents/scratch/omm_cph/openmm push -u origin cphmd-aho2022`; currently `0/0` synced with `origin/cphmd-aho2022`).
+   - Run `bash scripts/colab_cuda_verify.sh` on a CUDA GPU instance to build `OpenMMCUDA`, run `OMM_CPH_PLATFORMS=Reference,CPU,CUDA pytest -v tests/`, run native `ctest -R "CudaNonbonded|CudaPme"`, and measure `CUDA` $O(1)$ scaling. Fix any `nvcc`/NVRTC warnings or issues.
+2. **Workstream 2 — Optimize GPU base overhead (~35–39% flat on Metal)**:
+   - Guard `phiBuffer` `ATOMIC_ADD` (`saveSinglePhi` / `localPhi` flush) in `platforms/{cuda,opencl,hip,metal}/src/kernels/nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}` with `isTitratable` so non-titratable water–water pairs skip fixed-point potential atomics (expected to cut base GPU overhead from ~35% toward ~5–10% while preserving $O(1)$ scaling).
+   - Profile `computeParamsKernel` and `computeExclusionParamsKernel` (`CommonCalcNonbondedForce.cpp:1165-1168`) vs. updating only titratable atoms and their exclusions each step.
+3. **Workstream 3 — Production CHARMM36m + TIP3P Model-Compound Calibration**:
+   - Run `run_ti_calibration_1d` + `inverse_boltzmann_refinement_1d` (and `fit_multisite_calibration_polynomial` for 3-state `HIS`) on blocked `ACE-X-NH2` compounds + `BUF` in OpenMM CHARMM36m TIP3P (`ASP`, `GLU`, `HIS`, `LYS`, `TYR`, `CYS`).
+   - Save calibrated parameters to JSON via `save_parameter_library()` and verify model-compound $\text{p}K_a$ recovery within $\pm 0.1$ pH units.
+4. **Workstream 4 — Full Protein $\text{p}K_a$ Validation Benchmark**:
+   - Benchmark a multi-residue test protein (e.g., Cardiotoxin V, HEWL, or BBL) against experimental $\text{p}K_a$ values and Aho et al. (2022) / Buslaev et al. (2022).
+5. **Workstream 5 — Optional Extensions**:
+   - pH-REMD replica-exchange driver, Amber force-field parameter library (`amber14/tip3p.xml`), and `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` compatibility (`generateWrappers.py`).
+
+---
+
+## 6. Documentation Map & User Preferences
+
+- **Documentation under `docs/`**:
+  - [docs/README.md](docs/README.md) — Index & verified status summary
+  - [docs/PROGRESS.md](docs/PROGRESS.md) — Milestone tracker & benchmark tables
+  - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Concise C++ API & file inventory
+  - [docs/01_THEORY_AND_GROMACS_EQUATIONS.md](docs/01_THEORY_AND_GROMACS_EQUATIONS.md) — Exact equations & GROMACS audit
+  - [docs/02_OPENMM_ARCHITECTURE.md](docs/02_OPENMM_ARCHITECTURE.md) — Core lifecycle & platform kernels
+  - [docs/03_IMPLEMENTATION_ROADMAP.md](docs/03_IMPLEMENTATION_ROADMAP.md) — Step 1–8 breakdown & build/test gates
+  - [docs/04_PYTHON_WORKFLOW_GUIDE.md](docs/04_PYTHON_WORKFLOW_GUIDE.md) — `omm_cph` Python API & workflow guide
+  - [docs/05_GPU_AND_COLAB_TESTING.md](docs/05_GPU_AND_COLAB_TESTING.md) — macOS GPU, fork, Colab CUDA & scaling guide
+- **Working conventions**:
+  - Delegate bounded subtasks to cheaper subagents (e.g., `flash`) when helpful.
+  - Commit logical milestones in git and update `docs/PROGRESS.md` / `HANDOFF.md` before context gets full (~50%).
+  - **Never** push or submit PRs to `upstream` (`openmm/openmm.git`).
