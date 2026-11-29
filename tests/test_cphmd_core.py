@@ -157,7 +157,7 @@ def test_lambda_potential_finite_differences_1d(platform_name):
     context = openmm.Context(system, integrator, make_platform(platform_name))
     context.setPositions([openmm.Vec3(0.0, 0.0, 0.0)])
 
-    eps = 1e-5 if not is_single_precision_platform(platform_name) else 1e-4
+    eps = 1e-6 if not is_single_precision_platform(platform_name) else 1e-4
     tol = 1e-6 if not is_single_precision_platform(platform_name) else 1e-3
 
     def eval_lambda_terms(lam_val: float):
@@ -254,7 +254,7 @@ def test_lambda_potential_finite_differences_multisite_3state(platform_name):
     context = openmm.Context(system, integrator, make_platform(platform_name))
     context.setPositions([openmm.Vec3(0.0, 0.0, 0.0), openmm.Vec3(0.3, 0.0, 0.0)])
 
-    eps = 1e-5 if not is_single_precision_platform(platform_name) else 1e-4
+    eps = 1e-6 if not is_single_precision_platform(platform_name) else 1e-4
     tol = 1e-6 if not is_single_precision_platform(platform_name) else 1e-3
 
     def eval_at(lams):
