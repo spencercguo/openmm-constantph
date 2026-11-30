@@ -6,9 +6,13 @@
 #   bash scripts/colab_cuda_verify.sh
 #
 # Optional environment overrides:
+#   CPH_REPO=https://github.com/spencercguo/openmm-constantph.git
+#   CPH_BRANCH=main
 #   OPENMM_BRANCH=cphmd-aho2022
 #   OPENMM_REPO=https://github.com/spencercguo/openmm.git
 #   BUILD_JOBS=$(nproc)
+#   BUILD_TESTING=OFF
+#   BUILD_OPENCL=OFF
 #   SKIP_APT=0
 #   BENCH_WATERS=3000
 #   BENCH_STEPS=2000
@@ -16,7 +20,23 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+CPH_REPO="${CPH_REPO:-https://github.com/spencercguo/openmm-constantph.git}"
+CPH_BRANCH="${CPH_BRANCH:-main}"
+
+if [[ -n "${REPO_ROOT:-}" ]]; then
+    :
+elif [[ -d "${SCRIPT_DIR}/../omm_cph" && -d "${SCRIPT_DIR}/../tests" ]]; then
+    REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
+elif [[ -d "/content" ]]; then
+    REPO_ROOT="/content/openmm-constantph"
+else
+    REPO_ROOT="${PWD}/openmm-constantph"
+fi
+
+if [[ ! -d "${REPO_ROOT}/omm_cph" || ! -d "${REPO_ROOT}/tests" ]]; then
+    echo "Cloning openmm-constantph (${CPH_BRANCH}) into ${REPO_ROOT}..."
+    git clone -b "${CPH_BRANCH}" "${CPH_REPO}" "${REPO_ROOT}"
+fi
 cd "${REPO_ROOT}"
 
 OPENMM_REPO="${OPENMM_REPO:-https://github.com/spencercguo/openmm.git}"
@@ -26,6 +46,8 @@ BUILD_DIR="${OPENMM_DIR}/build"
 INSTALL_DIR="${OPENMM_DIR}/install"
 VENV_DIR="${VENV_DIR:-${REPO_ROOT}/.venv}"
 BUILD_JOBS="${BUILD_JOBS:-$(nproc 2>/dev/null || echo 4)}"
+BUILD_TESTING="${BUILD_TESTING:-OFF}"
+BUILD_OPENCL="${BUILD_OPENCL:-OFF}"
 SKIP_APT="${SKIP_APT:-0}"
 BENCH_WATERS="${BENCH_WATERS:-3000}"
 BENCH_STEPS="${BENCH_STEPS:-2000}"
@@ -63,8 +85,13 @@ else
 fi
 
 echo "=== [3/6] Setting Up Python Virtual Environment & Packages ==="
-if [[ ! -d "${VENV_DIR}" ]]; then
-    python3 -m venv "${VENV_DIR}"
+if [[ ! -d "${VENV_DIR}" || ! -x "${VENV_DIR}/bin/python" ]]; then
+    rm -rf "${VENV_DIR}"
+    if ! python3 -m venv "${VENV_DIR}" 2>/dev/null; then
+        rm -rf "${VENV_DIR}"
+        python3 -m pip install --quiet virtualenv
+        python3 -m virtualenv "${VENV_DIR}"
+    fi
 fi
 # shellcheck source=/dev/null
 source "${VENV_DIR}/bin/activate"
@@ -90,8 +117,11 @@ cmake -S "${OPENMM_DIR}" -B "${BUILD_DIR}" -G Ninja \
     -DCMAKE_INSTALL_PREFIX="${INSTALL_DIR}" \
     -DPYTHON_EXECUTABLE="${PYTHON_BIN}" \
     -DSWIG_EXECUTABLE="${SWIG_BIN}" \
+    -DBUILD_TESTING="${BUILD_TESTING}" \
+    -DOPENMM_BUILD_EXAMPLES=OFF \
+    -DOPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=OFF \
     -DOPENMM_BUILD_CUDA_LIB=ON \
-    -DOPENMM_BUILD_OPENCL_LIB=ON \
+    -DOPENMM_BUILD_OPENCL_LIB="${BUILD_OPENCL}" \
     -DOPENMM_BUILD_CPU_LIB=ON \
     -DOPENMM_BUILD_PME_PLUGIN=ON \
     -DOPENMM_BUILD_PYTHON_WRAPPERS=ON

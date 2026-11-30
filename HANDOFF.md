@@ -104,7 +104,7 @@ OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,Metal \
    Uses nested `#ifdef COMPUTE_ELECTROSTATIC_POTENTIAL` / `#ifndef USE_LJPME` instead of `#if defined(...) && !defined(...)` inside the `KERNEL void gridInterpolateForce(...)` signature because `MetalContext::rewriteKernelArgs` (`MetalContext.cpp:344-345`) uses regex `KERNEL void[\s\S]*?\(([\s\S]*?)\)` and truncates at the first `)`.
 5. **SWIG `NO_OUTPUT_ARGS` & C/Fortran wrapper note**:
    - `openmm/wrappers/python/src/swig_doxygen/swigInputBuilder.py:675` was fixed to use the 3-tuple `(shortClassName, methName, pName)` when checking `NO_OUTPUT_ARGS`.
-   - `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS` is currently `OFF`. If ever enabled, add `'static std::vector<double> OpenMM::ConstantPHForce::computeDwpParameters'` to `skipMethods` in `openmm/wrappers/generateWrappers.py` (lines 70–103).
+   - `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` is supported: `'static std::vector<double> OpenMM::ConstantPHForce::computeDwpParameters'` is registered in `skipMethods` in `openmm/wrappers/generateWrappers.py` (line 103).
 6. **`useCpuPme` disabled when `ConstantPHForce` is active** (`openmm/platforms/common/src/CommonCalcNonbondedForce.cpp:516`):
    `if (useCpuPme && !doLJPME && usePosqCharges && !hasConstantPH)` prevents `CommonCalcNonbondedForceKernel` from routing PME reciprocal space to `cpupme`, keeping PME $\phi_i$ gather on-device inside `pme.cc`.
 7. **`CustomNonbondedForce` exclusion synchronization** (`omm_cph/builder.py:833-848`):
