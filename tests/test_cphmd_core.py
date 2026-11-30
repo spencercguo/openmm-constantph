@@ -432,7 +432,7 @@ def test_electrostatic_dvdl_finite_differences_methods(platform_name, nb_method_
     context.setPositions(positions)
 
     # Purely quadratic in lambda -> zero truncation error; use larger h on single precision to reduce roundoff
-    h = 1e-5 if not is_single_precision_platform(platform_name) else 2e-2
+    h = 1e-5 if not is_single_precision_platform(platform_name) else 1e-1
     tol = 1e-6 if not is_single_precision_platform(platform_name) else 1e-3
 
     def eval_u_elec(lams):
