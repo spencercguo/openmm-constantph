@@ -46,49 +46,50 @@ Key recent commits:
 
 ## 3. Local Dev Environment & Exact Build / Test Commands
 
-### Tooling Paths (macOS)
-- **Python**: `/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/python`
-- **Pytest**: `/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/pytest`
-- **SWIG**: `/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/swig`
-- **Doxygen**: `/opt/homebrew/bin/doxygen`
+### Pixi Workspace & Tooling
+- **Workspace definition**: `pyproject.toml` (`[tool.pixi.workspace]`) with `pixi.lock` committed (`osx-arm64`, `osx-64`, `linux-64`).
+- **Managed environment (`.pixi/envs/default`)**: `pixi install` installs Python (`>=3.11,<3.14`), `cmake`, `ninja`, `swig`, `doxygen`, `cython`, `numpy`, `scipy`, `pytest`, `setuptools`, `wheel`, `pip`, and installs `omm_cph` in editable mode.
 - **CMake build dir**: `/Users/Spencer/Documents/scratch/omm_cph/openmm/build`
-- **Install prefix**: `/Users/Spencer/Documents/scratch/omm_cph/openmm/install`
-- **Sandbox warning**: The macOS sandbox blocks `OpenCL` and `Metal` GPU device access. Always execute `OpenCL`/`Metal` pytest runs and GPU benchmarks **outside the sandbox** (e.g., `BypassSandbox=true` or standard local terminal).
+- **Install prefix**: `$CONDA_PREFIX` (`/Users/Spencer/Documents/scratch/omm_cph/.pixi/envs/default`). Pixi activation automatically sets `OPENMM_PLUGIN_DIR="$CONDA_PREFIX/lib/plugins"` (and prepends `$CONDA_PREFIX/lib` to `LD_LIBRARY_PATH` on `linux-64`).
+- **Sandbox warning**: The macOS sandbox blocks `OpenCL` and `Metal` GPU device access. Always execute `OpenCL`/`Metal` pytest runs and GPU benchmarks **outside the sandbox** (`BypassSandbox=true` or standard local terminal). Inside offline/sandboxed shells, use `pixi run --frozen ...` so Pixi does not attempt network lockfile checks.
 
-### Build & Python Install
+### Build & Python Install (`scripts/build_openmm.sh`)
 ```bash
-# Reconfigure CMake (if needed; already configured in openmm/build)
-cmake -S /Users/Spencer/Documents/scratch/omm_cph/openmm \
-      -B /Users/Spencer/Documents/scratch/omm_cph/openmm/build \
-      -G Ninja \
-      -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_INSTALL_PREFIX=/Users/Spencer/Documents/scratch/omm_cph/openmm/install \
-      -DPYTHON_EXECUTABLE=/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/python \
-      -DSWIG_EXECUTABLE=/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/swig \
-      -DOPENMM_BUILD_CPU_LIB=ON \
-      -DOPENMM_BUILD_OPENCL_LIB=ON \
-      -DOPENMM_BUILD_METAL_LIB=ON \
-      -DOPENMM_BUILD_PME_PLUGIN=ON \
-      -DOPENMM_BUILD_PYTHON_WRAPPERS=ON
+# 1. Initialize/sync the Pixi environment (first time or after pyproject.toml/pixi.lock changes)
+pixi install
 
-# Incremental C++ install + Python SWIG rebuild/install
-cmake --build /Users/Spencer/Documents/scratch/omm_cph/openmm/build --target install
-cmake --build /Users/Spencer/Documents/scratch/omm_cph/openmm/build --target PythonInstall
+# 2. Full clone (if openmm/ is absent), CMake/Ninja configure, C++ install, and PythonInstall
+pixi run build
+
+# Fast incremental C++ + Python SWIG rebuild/install into $CONDA_PREFIX
+pixi run build-openmm
+
+# Optional: reconfigure with extra CMake toggles (auto-clears CMakeCache if prefix/Python changed)
+BUILD_OPENCL=ON BUILD_TESTING=ON BUILD_C_FORTRAN_WRAPPERS=ON BUILD_JOBS=8 pixi run configure
 ```
 
 ### Verification & Benchmarking
 ```bash
-# Full 84/84 test suite (run outside macOS sandbox for OpenCL/Metal!)
-OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,Metal \
-  /Users/Spencer/Documents/scratch/omm_cph/.venv/bin/pytest -v \
-  /Users/Spencer/Documents/scratch/omm_cph/tests/
+# Print active OpenMM path and registered platforms
+pixi run verify-platforms
 
-# Scaling benchmark (example: Metal, 3000 waters, 1000 steps)
-/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/python \
-  /Users/Spencer/Documents/scratch/omm_cph/scripts/benchmark_scaling.py \
-  --platform Metal --n-waters 3000 --steps 1000 --warmup-steps 100 \
+# Fast pure-Python workflow unit tests (14/14)
+pixi run test-unit
+
+# Full 84/84 test suite (run outside macOS sandbox for OpenCL/Metal!)
+# OMM_CPH_PLATFORMS defaults to Reference,CPU,OpenCL,Metal on osx-arm64 (Reference,CPU,CUDA on linux-64)
+pixi run test
+
+# Offline/sandboxed shell example (Reference + CPU only inside macOS sandbox)
+OMM_CPH_PLATFORMS=Reference,CPU pixi run --frozen test
+
+# Scaling benchmark (defaults to Metal on osx-arm64, CUDA on linux-64; pass flags after --)
+pixi run benchmark -- --n-waters 3000 --steps 1000 --warmup-steps 100 \
   --site-counts 1 10 50 100 --json-out docs/benchmark_metal.json
 ```
+
+### CUDA Kernel Precision Fix (`constantPH.cc`)
+- OpenMM compiles `CUDA` `Common` kernels with `--use_fast_math` (`fmad`/`ftz`/`prec-div=false`), which breaks pure-`float` Dekker/Knuth double-float error-free transformations. In `openmm/platforms/common/src/kernels/constantPH.cc`, the `#elif defined(__CUDA_ARCH__) || defined(USE_HIP)` branch keeps the `float2` buffer layout (`typedef float2 cph_df`) while performing each `cph_df` operation in native IEEE-754 `double` (unaffected by `--use_fast_math`), avoiding fast-math precision loss on NVIDIA/AMD GPUs while preserving pure-`float2` compatibility on `Metal`.
 
 ---
 

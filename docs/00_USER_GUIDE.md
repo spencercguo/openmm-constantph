@@ -4,165 +4,128 @@ This guide explains how to build the experimental OpenMM 8.7.0 constant-pH fork 
 
 ## Prerequisites
 
-Install the build toolchain and Python dependencies required for your target platform before compiling OpenMM from source.
+The workspace defines a locked [Pixi](https://pixi.sh) environment in `pyproject.toml` (`[tool.pixi.workspace]`) and `pixi.lock` using `conda-forge` (`osx-arm64`, `osx-64`, and `linux-64`). Pixi installs Python (`>=3.11,<3.14`), `cmake`, `ninja`, `swig`, `doxygen`, `cython`, `numpy`, `scipy`, `pytest`, `setuptools`, `wheel`, `pip`, and an editable install of `omm_cph` automatically—no `brew` build packages, `apt-get`, `python3 -m venv`, or `pip` setup is needed.
+
+Only minimal system prerequisites are required before running `pixi install`:
 
 | Component | macOS (Apple Silicon) | Linux (NVIDIA CUDA) | Notes |
 | :--- | :--- | :--- | :--- |
-| **C++ compiler** | Apple `clang++` (Xcode Command Line Tools) | `g++` (`build-essential`) | Requires C++17 support |
-| **GPU toolchain** | Xcode / Apple Metal & OpenCL frameworks | NVIDIA driver and CUDA Toolkit (`nvcc`) | `scripts/colab_cuda_verify.sh` checks `nvidia-smi` and `nvcc` |
-| **Build system** | `cmake` and `ninja` | `cmake` and `ninja-build` | Ninja builds C++ and SWIG targets in parallel |
-| **Wrapper generators** | `swig` and `doxygen` (for example `/opt/homebrew/bin/doxygen`) | `swig` and `doxygen` | `doxygen` is required for the `PythonInstall` target |
-| **Python version** | Python 3.10 or newer (tested on 3.13) | Python 3.10 or newer | `python3-venv` and `python3-dev` on Ubuntu or Colab |
-| **Python packages** | `cython`, `numpy>=1.24`, `scipy>=1.10`, `pytest>=7.0`, `wheel`, `setuptools>=68.0` | `cython`, `numpy>=1.24`, `scipy>=1.10`, `pytest>=7.0`, `wheel`, `setuptools>=68.0` | `numpy` and `scipy` are runtime dependencies of `omm_cph` |
+| **C++ compiler** | Apple `clang++` (`xcode-select --install`) | `g++` | Requires C++17 support (preinstalled on Colab) |
+| **GPU toolchain** | Apple `Metal` & `OpenCL` frameworks (Xcode CLT) | NVIDIA driver (`nvidia-smi`) & CUDA Toolkit (`nvcc`) | `scripts/colab_cuda_verify.sh` checks `nvidia-smi` and `nvcc` |
+| **Package & task runner** | `pixi` (`brew install pixi` or `install.sh`) | `pixi` (`curl -fsSL https://pixi.sh/install.sh \| bash`) | Provisions all build & Python tools in `.pixi/envs/default` |
+| **Pixi-managed tools** | `cmake`, `ninja`, `swig`, `doxygen`, `cython`, Python 3.11–3.13, `numpy`, `scipy`, `pytest`, `omm_cph` | Same | Locked in `pixi.lock` (`conda-forge`); no manual `venv` or `pip` needed |
 
 ## Install from source
 
-You build the OpenMM 8.7.0 C++ libraries and Python SWIG bindings first, then install `omm_cph` in editable mode into the same Python virtual environment.
+`pixi install` creates the `.pixi/envs/default` environment and installs `omm_cph` in editable mode. `pixi run build` invokes `scripts/build_openmm.sh` to clone the OpenMM 8.7.0 fork (`cphmd-aho2022`) into `openmm/` if absent, configure CMake/Ninja for your OS and GPU, and install the C++ libraries, plugins, and Python SWIG bindings directly into `$CONDA_PREFIX` (`.pixi/envs/default`). Pixi activation (`[tool.pixi.activation.env]`) automatically sets `OPENMM_PLUGIN_DIR` (and prepends `$CONDA_PREFIX/lib` to `LD_LIBRARY_PATH` on `linux-64`), so no manual environment exports are required inside `pixi run` or `pixi shell`.
 
 ### Option A: macOS Apple Silicon (Reference, CPU, OpenCL, and Metal)
 
 Follow these steps to compile OpenMM with `Reference`, `CPU` (including `cpupme`), `OpenCL`, and `Metal` support on Apple Silicon macOS.
 
-1. Install `cmake`, `ninja`, and `doxygen` if they are not already available (for example via Homebrew):
+1. Install Xcode Command Line Tools (if not already present) and Pixi:
 
    ```bash
-   brew install cmake ninja doxygen
+   xcode-select --install
+   brew install pixi
    ```
 
-2. Clone the outer workflow repository and the OpenMM fork (`cphmd-aho2022` branch):
+   *(Alternatively, install Pixi via `curl -fsSL https://pixi.sh/install.sh | bash`.)*
+
+2. Clone `openmm-constantph` and create the locked Pixi environment:
 
    ```bash
    git clone https://github.com/spencercguo/openmm-constantph.git
    cd openmm-constantph
-   git clone -b cphmd-aho2022 https://github.com/spencercguo/openmm.git
+   pixi install
    ```
 
-3. Create a Python virtual environment and install build and test packages:
+3. Clone (if absent), configure, build, and install OpenMM (`Reference`, `CPU`, `OpenCL`, `Metal`, `PME`, and Python SWIG bindings) into `.pixi/envs/default`:
 
    ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   python -m pip install --upgrade pip wheel setuptools
-   python -m pip install cython numpy scipy pytest swig
+   pixi run build
    ```
 
-4. Configure CMake with `CPU`, `OpenCL`, `Metal`, `PME`, and Python wrappers enabled:
+4. Optional incremental rebuilds and custom CMake options:
 
-   ```bash
-   mkdir -p openmm/build openmm/install
-   cmake -S openmm -B openmm/build -G Ninja \
-     -DCMAKE_BUILD_TYPE=Release \
-     -DCMAKE_INSTALL_PREFIX="$PWD/openmm/install" \
-     -DPYTHON_EXECUTABLE="$PWD/.venv/bin/python" \
-     -DSWIG_EXECUTABLE="$PWD/.venv/bin/swig" \
-     -DOPENMM_BUILD_CPU_LIB=ON \
-     -DOPENMM_BUILD_OPENCL_LIB=ON \
-     -DOPENMM_BUILD_METAL_LIB=ON \
-     -DOPENMM_BUILD_PME_PLUGIN=ON \
-     -DOPENMM_BUILD_PYTHON_WRAPPERS=ON
-   ```
+   - After editing OpenMM C++ or kernel source files under `openmm/`, run a fast incremental rebuild:
 
-5. Build and install both the C++ libraries and the Python SWIG package:
+     ```bash
+     pixi run build-openmm
+     ```
 
-   ```bash
-   cmake --build openmm/build --target install
-   cmake --build openmm/build --target PythonInstall
-   ```
+   - To reconfigure CMake with custom flags (for example, enabling OpenMM's CTest suite, C/Fortran wrappers, or capping parallel jobs), pass environment overrides to `pixi run configure` and rebuild:
 
-6. Install `omm_cph` in editable mode without pulling external build environments:
+     ```bash
+     BUILD_TESTING=ON BUILD_JOBS=8 pixi run configure
+     pixi run build-openmm
+     ```
 
-   ```bash
-   python -m pip install --no-build-isolation --no-deps -e .
-   ```
+     Supported overrides in `scripts/build_openmm.sh` include `OPENMM_REPO`, `OPENMM_BRANCH`, `OPENMM_DIR`, `BUILD_DIR`, `INSTALL_DIR`, `BUILD_JOBS`, `BUILD_TESTING`, `BUILD_C_FORTRAN_WRAPPERS`, `BUILD_OPENCL`, `BUILD_CUDA`, and `BUILD_METAL`.
 
 ### Option B: Linux NVIDIA GPU or Google Colab (Reference, CPU, and CUDA)
 
-On a Linux GPU host or Google Colab runtime with `nvidia-smi` and `nvcc` available, you can run the automated verification script or perform the manual build steps.
+On a Linux GPU host or Google Colab runtime with `g++`, `nvidia-smi`, and `nvcc` available, you can run the automated Pixi-powered verification script or execute the Pixi tasks directly.
 
-To run the automated setup, build, test, and `CUDA` scaling benchmark script from the repository root:
+To run the automated setup, build, test, and `CUDA` scaling benchmark script (`scripts/colab_cuda_verify.sh` auto-installs `pixi` and runs `pixi install`, `pixi run build`, `pixi run verify-platforms`, `pixi run test`, and `pixi run benchmark`):
 
 ```bash
+# From inside a cloned openmm-constantph repository:
 bash scripts/colab_cuda_verify.sh
+
+# Or from a fresh Colab / cloud runtime without cloning first:
+bash <(curl -fsSL https://raw.githubusercontent.com/spencercguo/openmm-constantph/main/scripts/colab_cuda_verify.sh)
 ```
 
-The script accepts environment overrides including `OPENMM_BRANCH` (default `cphmd-aho2022`), `BUILD_JOBS`, `SKIP_APT=1`, `BENCH_WATERS` (default `3000`), and `BENCH_STEPS` (default `2000`).
+The script accepts environment overrides including `CPH_REPO`, `CPH_BRANCH` (default `main`), `OPENMM_REPO`, `OPENMM_BRANCH` (default `cphmd-aho2022`), `BUILD_JOBS`, `BUILD_TESTING` (default `OFF`), `BUILD_OPENCL` (default `OFF` on Linux), `BENCH_WATERS` (default `3000`), and `BENCH_STEPS` (default `2000`).
 
-To configure and build manually on Ubuntu or Colab:
+To run the Pixi workflow manually on Linux:
 
-1. Install system build dependencies:
+1. Ensure `g++` and the CUDA Toolkit (`nvcc`) are installed, then install Pixi if not already present:
 
    ```bash
-   sudo apt-get update -y
-   sudo apt-get install -y git cmake ninja-build swig doxygen python3-venv python3-dev build-essential
+   curl -fsSL https://pixi.sh/install.sh | bash
+   export PATH="$HOME/.pixi/bin:$PATH"
    ```
 
-2. Clone both repositories and prepare the Python environment:
+2. Clone `openmm-constantph`, resolve the Pixi environment, and build OpenMM:
 
    ```bash
    git clone https://github.com/spencercguo/openmm-constantph.git
    cd openmm-constantph
-   git clone -b cphmd-aho2022 https://github.com/spencercguo/openmm.git
-
-   python3 -m venv .venv
-   source .venv/bin/activate
-   python -m pip install --upgrade pip wheel setuptools
-   python -m pip install cython numpy scipy pytest
+   pixi install
+   pixi run build
    ```
 
-3. Configure CMake with `CUDA`, `OpenCL`, `CPU`, `PME`, and Python wrappers enabled:
-
-   ```bash
-   mkdir -p openmm/build openmm/install
-   cmake -S openmm -B openmm/build -G Ninja \
-     -DCMAKE_BUILD_TYPE=Release \
-     -DCMAKE_INSTALL_PREFIX="$PWD/openmm/install" \
-     -DPYTHON_EXECUTABLE="$PWD/.venv/bin/python" \
-     -DSWIG_EXECUTABLE="$(command -v swig)" \
-     -DOPENMM_BUILD_CUDA_LIB=ON \
-     -DOPENMM_BUILD_OPENCL_LIB=ON \
-     -DOPENMM_BUILD_CPU_LIB=ON \
-     -DOPENMM_BUILD_PME_PLUGIN=ON \
-     -DOPENMM_BUILD_PYTHON_WRAPPERS=ON
-   ```
-
-4. Build and install OpenMM and `omm_cph`:
-
-   ```bash
-   cmake --build openmm/build --target install -j"$(nproc)"
-   cmake --build openmm/build --target PythonInstall -j"$(nproc)"
-   python -m pip install --no-build-isolation --no-deps -e .
-   ```
-
-5. Export the shared library and plugin paths in your shell session:
-
-   ```bash
-   export LD_LIBRARY_PATH="$PWD/openmm/install/lib:${LD_LIBRARY_PATH:-}"
-   export OPENMM_PLUGIN_DIR="$PWD/openmm/install/lib/plugins"
-   ```
+   On Linux, `scripts/build_openmm.sh` automatically sets `BUILD_CUDA=ON` when `nvcc` is found (on `PATH` or at `/usr/local/cuda/bin/nvcc`), with `BUILD_OPENCL=OFF` and `BUILD_METAL=OFF`. To also enable OpenCL on Linux, run `BUILD_OPENCL=ON pixi run configure && pixi run build-openmm`. Because `[tool.pixi.activation.env]` sets `OPENMM_PLUGIN_DIR` and `[tool.pixi.target.linux-64.activation.env]` sets `LD_LIBRARY_PATH`, no manual `export` commands are needed inside `pixi run` or `pixi shell`.
 
 ### Verify your installation
 
-Confirm that Python loads the newly built OpenMM 8.7.0 package and detects every compiled platform, then run the `pytest` suite using `OMM_CPH_PLATFORMS`.
+Confirm that Pixi's Python loads the newly built OpenMM 8.7.0 package from `.pixi/envs/default` and detects every compiled platform, then run the `pytest` suite and optional $O(1)$ scaling benchmark.
 
-1. Inspect the loaded OpenMM path, version, and platform list:
-
-   ```bash
-   python -c "import openmm; print(openmm.__version__, openmm.__file__); print([openmm.Platform.getPlatform(i).getName() for i in range(openmm.Platform.getNumPlatforms())])"
-   ```
-
-2. Run the full test suite (`tests/test_cphmd_core.py`, `tests/test_end_to_end_workflow.py`, and `tests/test_workflow_units.py`) over your installed platforms.
-
-   On macOS Apple Silicon (run in a standard terminal outside macOS app sandboxes so `OpenCL` and `Metal` can query GPU devices):
+1. Inspect the loaded OpenMM path and platform list:
 
    ```bash
-   OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,Metal pytest -v tests/
+   pixi run verify-platforms
    ```
 
-   On Linux with `CUDA`:
+2. Run the test suite (`tests/test_cphmd_core.py`, `tests/test_end_to_end_workflow.py`, and `tests/test_workflow_units.py`) or scaling benchmark:
 
    ```bash
-   OMM_CPH_PLATFORMS=Reference,CPU,CUDA pytest -v tests/
+   # Fast pure-Python workflow unit tests
+   pixi run test-unit
+
+   # Full multi-platform test suite (Reference,CPU,OpenCL,Metal on macOS arm64; Reference,CPU,CUDA on Linux)
+   pixi run test
+
+   # Override target platforms explicitly
+   OMM_CPH_PLATFORMS=Reference pixi run test
+
+   # Run the GPU O(1) scaling benchmark (Metal on macOS arm64; CUDA on Linux)
+   pixi run benchmark
    ```
+
+   On macOS Apple Silicon, run `pixi run test` and `pixi run benchmark` in a standard interactive terminal outside macOS app sandboxes so `OpenCL` and `Metal` can query GPU devices. To run custom Python scripts interactively in the environment, enter `pixi shell` or prefix commands with `pixi run python ...`.
 
    On Apple Silicon macOS, all 84 tests (54 core kernel tests, 16 end-to-end workflow tests, and 14 workflow unit tests) pass across `Reference`, `CPU`, `OpenCL`, and `Metal`.
 
@@ -566,14 +529,14 @@ Use the following resolutions if you encounter build, platform initialization, o
 - **Cause**: The site is using uncalibrated `[0.0]` placeholder `dvdl_coefficients` (causing large uncompensated electrostatic forces $\partial V_{\text{elec}} / \partial \lambda$ that overwhelm the double-well walls), the simulation was not minimized or equilibrated before releasing $\lambda$, or `lambdaMass` is too small for the chosen timestep.
 - **Fix**: Calibrate `dvdl_coefficients` for your force field and electrostatic settings via `omm_cph.calibration` before running free-$\lambda$ dynamics, minimize and equilibrate with `freeze_lambda=True` first, and verify that `BUF` buffer count $M$ is large enough (`recommended_buffer_count()`) to neutralize all protonation states without saturating $\lambda_{\text{buf}}$. For debugging only, you can disable the runtime guard with `cph_force.setCheckLambdaBounds(False)`.
 
-### `PythonInstall` fails because Doxygen is missing
+### `PythonInstall` fails or CMake uses stale tool/prefix paths
 
-- **Symptom**: Running `cmake --build openmm/build --target PythonInstall` fails during wrapper generation.
-- **Cause**: OpenMM's SWIG wrapper generator parses Doxygen XML output generated from C++ headers such as `ConstantPHForce.h`, and `doxygen` is not installed or not on `PATH`.
-- **Fix**: Install Doxygen (`brew install doxygen` on macOS or `sudo apt-get install -y doxygen` on Ubuntu), re-run `cmake` so it detects `DOXYGEN_EXECUTABLE`, and rebuild `PythonInstall`.
+- **Symptom**: Running `PythonInstall` fails during SWIG wrapper generation (for example complaining that `doxygen` or `swig` is missing), or CMake links against a previous `.venv` / system Python instead of `.pixi/envs/default`.
+- **Cause**: OpenMM's SWIG wrapper generator requires `doxygen` and `swig` (both installed in `.pixi/envs/default`), or `openmm/build/CMakeCache.txt` still holds paths from an earlier build outside Pixi.
+- **Fix**: Always configure and build through Pixi (`pixi run configure` / `pixi run build`) rather than bare system `cmake`. `scripts/build_openmm.sh` automatically clears `CMakeCache.txt` when the install prefix or Python path changes; if stale cache state persists, remove `openmm/build` and run `pixi run build` (or run `pixi run configure && pixi run build-openmm`).
 
 ### Wrong OpenMM installation or missing `ConstantPHForce`
 
 - **Symptom**: `import openmm` succeeds, but `openmm.ConstantPHForce` is missing or expected platforms (`CPU`, `OpenCL`, `Metal`, `CUDA`) do not appear.
-- **Cause**: Python is importing an older system or conda OpenMM package, or `OPENMM_PLUGIN_DIR` points to another OpenMM build.
-- **Fix**: Activate your `.venv`, unset stale `OPENMM_PLUGIN_DIR` values (or set `OPENMM_PLUGIN_DIR="$PWD/openmm/install/lib/plugins"` and `LD_LIBRARY_PATH="$PWD/openmm/install/lib"` on Linux), and verify `openmm.__file__` points inside `.venv`.
+- **Cause**: You invoked a system or external `python` instead of the Pixi environment, `pixi run build` has not installed OpenMM into `.pixi/envs/default` yet, or an external `OPENMM_PLUGIN_DIR` / `PYTHONPATH` overrides Pixi's `[tool.pixi.activation.env]` setting (`$CONDA_PREFIX/lib/plugins`).
+- **Fix**: Run commands with `pixi run ...` (or inside `pixi shell`), confirm `pixi run verify-platforms` shows `openmm.__file__` inside `.pixi/envs/default` and all compiled platforms are listed, and run `pixi run build` if OpenMM has not been built into the Pixi prefix yet. If you added a flag such as `BUILD_OPENCL=ON` on Linux, run `BUILD_OPENCL=ON pixi run configure && pixi run build-openmm`.

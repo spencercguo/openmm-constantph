@@ -4,40 +4,47 @@ This document breaks down the end-to-end engineering plan for OpenMM scalable co
 
 ---
 
-## Build & Python Install Commands (macOS / Local Dev)
+## Build & Python Install Commands (Pixi / Local Dev)
 
-All builds run inside `/Users/Spencer/Documents/scratch/omm_cph/openmm/build/` using Ninja and the self-contained `.venv` Python 3.13 environment.
+All builds and tests run through the Pixi workspace defined in `pyproject.toml` (`[tool.pixi.workspace]`, with `pixi.lock` committed), which installs Python (3.11–3.13), `cmake`, `ninja`, `swig`, `doxygen`, `cython`, `numpy`, `scipy`, `pytest`, `setuptools`, `wheel`, `pip`, and editable `omm_cph` into `.pixi/envs/default`. OpenMM installs directly into `$CONDA_PREFIX` (`.pixi/envs/default`), and Pixi activation automatically sets `OPENMM_PLUGIN_DIR="$CONDA_PREFIX/lib/plugins"` (and `LD_LIBRARY_PATH` on Linux).
 
-### Initial CMake Configure
+> [!WARNING]
+> On macOS, the sandbox blocks `OpenCL` and `Metal` GPU device access. Run `OpenCL`/`Metal` tests and benchmarks outside the sandbox (`BypassSandbox=true` or local terminal). Inside offline/sandboxed shells, use `pixi run --frozen ...`.
+
+### Initial Setup & Full OpenMM Build (`scripts/build_openmm.sh`)
 ```bash
-cmake -S /Users/Spencer/Documents/scratch/omm_cph/openmm \
-      -B /Users/Spencer/Documents/scratch/omm_cph/openmm/build \
-      -G Ninja \
-      -DCMAKE_BUILD_TYPE=Release \
-      -DCMAKE_INSTALL_PREFIX=/Users/Spencer/Documents/scratch/omm_cph/openmm/install \
-      -DPYTHON_EXECUTABLE=/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/python \
-      -DSWIG_EXECUTABLE=/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/swig \
-      -DOPENMM_BUILD_CPU_LIB=ON \
-      -DOPENMM_BUILD_OPENCL_LIB=ON \
-      -DOPENMM_BUILD_METAL_LIB=ON \
-      -DOPENMM_BUILD_PME_PLUGIN=ON \
-      -DOPENMM_BUILD_PYTHON_WRAPPERS=ON
+# Install/sync Pixi environment
+pixi install
+
+# Clone openmm (if absent), configure CMake/Ninja, build & install C++ + Python bindings
+pixi run build
+
+# Optional: configure explicitly with custom flags (supports BUILD_OPENCL=ON, BUILD_TESTING=ON,
+# BUILD_C_FORTRAN_WRAPPERS=ON, BUILD_JOBS=N)
+BUILD_OPENCL=ON BUILD_TESTING=ON BUILD_JOBS=8 pixi run configure
 ```
 
 ### Incremental Build, C++ Install, and Python SWIG Install
 Whenever C++ headers, sources, or `swigInputConfig.py` change:
 ```bash
-cmake --build /Users/Spencer/Documents/scratch/omm_cph/openmm/build --target install
-cmake --build /Users/Spencer/Documents/scratch/omm_cph/openmm/build --target PythonInstall
+pixi run build-openmm
 ```
-*(Wait: if `ConstantPHForce.h` or `swigInputConfig.py` changes, `PythonInstall` regenerates SWIG wrappers via `swig` + `doxygen`, compiles `_openmm.*.so`, and installs `openmm` into `/Users/Spencer/Documents/scratch/omm_cph/.venv/`.)*
+*(Wait: if `ConstantPHForce.h` or `swigInputConfig.py` changes, `PythonInstall` regenerates SWIG wrappers via `swig` + `doxygen`, compiles `_openmm.*.so`, and installs `openmm` into `$CONDA_PREFIX` (`.pixi/envs/default`).)*
 
 ### Running Core & End-to-End Verification Tests
 ```bash
-# Run across all local Apple Silicon platforms (run outside macOS sandbox for OpenCL/Metal)
-OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,Metal \
-  /Users/Spencer/Documents/scratch/omm_cph/.venv/bin/pytest \
-  /Users/Spencer/Documents/scratch/omm_cph/tests/ -v
+# Verify installed OpenMM path and registered platforms
+pixi run verify-platforms
+
+# Fast pure-Python workflow unit tests
+pixi run test-unit
+
+# Run across all local Apple Silicon platforms (outside macOS sandbox for OpenCL/Metal)
+# OMM_CPH_PLATFORMS defaults to Reference,CPU,OpenCL,Metal on osx-arm64 (Reference,CPU,CUDA on linux-64)
+pixi run test
+
+# Run scaling benchmark (Metal on osx-arm64, CUDA on linux-64; pass extra flags after --)
+pixi run benchmark -- --n-waters 3000 --steps 1000 --warmup-steps 100
 ```
 
 ---
@@ -133,13 +140,18 @@ When a fresh agent or developer resumes work on this project:
      git -C /Users/Spencer/Documents/scratch/omm_cph/openmm status
      git -C /Users/Spencer/Documents/scratch/omm_cph/openmm log -n 5 --oneline
      ```
-2. **Verify active build**:
-   - Confirm `openmm/build/` has `build.ninja` and `.venv/bin/python` imports the locally installed `openmm` (`python -c "import openmm; print(openmm.__file__)"`).
+2. **Verify active Pixi build**:
+   - Confirm `openmm/build/build.ninja` exists (run `pixi install` / `pixi run build` if setting up fresh) and verify the installed OpenMM package and platforms in `.pixi/envs/default`:
+     ```bash
+     pixi run verify-platforms
+     ```
 3. **Run the current verification gate** before making new edits:
    ```bash
-   OMM_CPH_PLATFORMS=Reference \
-     /Users/Spencer/Documents/scratch/omm_cph/.venv/bin/pytest \
-     /Users/Spencer/Documents/scratch/omm_cph/tests/test_cphmd_core.py -v
+   # Fast unit tests + Reference core suite (use --frozen inside offline/sandboxed shells)
+   pixi run --frozen test-unit
+   OMM_CPH_PLATFORMS=Reference pixi run --frozen test
+
+   # Full multi-platform suite (outside macOS sandbox for OpenCL/Metal, or CUDA on Linux)
+   pixi run test
    ```
-   (Expand `OMM_CPH_PLATFORMS` to include `CPU`, `OpenCL`, `Metal` as Steps 5–6 complete.)
 4. **Update `PROGRESS.md`** as each step or sub-task finishes, and commit clean logical milestones.

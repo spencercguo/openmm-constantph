@@ -13,57 +13,42 @@ The following table summarizes verified capabilities, hardware status, and curre
 | **Platforms** | `Reference`, `CPU` (including `cpupme`), `OpenCL`, and Apple Silicon `Metal` (84/84 tests passing) | `CUDA` and `HIP` kernels are implemented symmetrically in `platforms/common` and `platforms/{cuda,hip}`, but are not yet compiled or tested on NVIDIA or AMD hardware (use `scripts/colab_cuda_verify.sh` to verify) |
 | **Electrostatics** | `PME`, `CutoffPeriodic` (Reaction Field), `CutoffNonPeriodic`, `NoCutoff`, dynamic 1–4 scaled exceptions (including zero-charge and zero-LJ dummy hydrogens), and neutralizing plasma derivative | `useCpuPme` is automatically disabled on GPU platforms when `ConstantPHForce` is active so PME potential gather stays on the device |
 | **Constant-pH dynamics** | Single-site 2-state residues, multisite constrained residues ($\sum_k \lambda_k = 1$, such as 3-state `HIS`), collective charge-neutralizing `BUF` buffer particles, `calibrationMode` for fixed-$\lambda$ TI, live pH switching via `updateParametersInContext`, and XML serialization | Lennard-Jones and bonded parameters are not $\lambda$-interpolated (matching Aho et al. 2022); pH-REMD orchestration is not yet included |
-| **Integrators and barostats** | `LangevinMiddleIntegrator`, `VerletIntegrator`, `LangevinIntegrator`, `BrownianIntegrator`, `NoseHooverIntegrator`, `CustomIntegrator`, `MTSIntegrator`, and `MonteCarloBarostat` | `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` requires adding `'static std::vector<double> OpenMM::ConstantPHForce::computeDwpParameters'` to `skipMethods` in `openmm/wrappers/generateWrappers.py` |
+| **Integrators and barostats** | `LangevinMiddleIntegrator`, `VerletIntegrator`, `LangevinIntegrator`, `BrownianIntegrator`, `NoseHooverIntegrator`, `CustomIntegrator`, `MTSIntegrator`, and `MonteCarloBarostat` | `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` is supported (`ConstantPHForce::computeDwpParameters` is skipped in C/Fortran wrappers); disabled by default in `scripts/build_openmm.sh` for faster builds |
 | **Built-in residue parameters** | Residue definitions and charge templates for CHARMM36m `ASP`, `GLU`, `HIS` (3-state), `LYS`, `TYR`, `CYS`, and Buslaev `BUF` | `ASP` and `GLU` ship with GROMACS reference test coefficients (`calibrated=False`); `HIS`, `LYS`, `TYR`, `CYS`, and `BUF` ship with `[0.0]` placeholder coefficients and require model-compound TI calibration in OpenMM before production $\text{p}K_a$ predictions; Amber templates are not yet included |
 | **Release status** | Experimental research fork (`spencercguo/openmm`, branch `cphmd-aho2022`) | Not an official upstream OpenMM release |
 
 ## Quickstart installation
 
-Build the OpenMM 8.7.0 fork from source and install the `omm_cph` Python package into your virtual environment. For platform-specific prerequisites, CMake flags, and Google Colab or Linux `CUDA` setup, see [docs/00_USER_GUIDE.md](docs/00_USER_GUIDE.md).
+Use [Pixi](https://pixi.sh) to provision the locked `conda-forge` build/runtime toolchain (Python 3.11–3.13, `cmake`, `ninja`, `swig`, `doxygen`, `cython`, `numpy`, `scipy`, `pytest`, and editable `omm_cph` via `pixi.lock`), compile the OpenMM 8.7.0 fork (`cphmd-aho2022`), and run the test suite—no `brew`, `apt-get`, `venv`, or `pip` setup needed. For system prerequisites, CMake overrides, and troubleshooting, see [docs/00_USER_GUIDE.md](docs/00_USER_GUIDE.md).
 
-1. Clone the workflow repository and the OpenMM fork (`cphmd-aho2022`):
+1. Ensure system prerequisites are installed (`xcode-select --install` on macOS; `g++` and CUDA Toolkit `nvcc` on Linux/Colab) and install [Pixi](https://pixi.sh):
+
+   ```bash
+   brew install pixi                                # macOS
+   curl -fsSL https://pixi.sh/install.sh | bash     # macOS or Linux
+   ```
+
+2. Clone the workflow repository, create the locked Pixi environment, build OpenMM, and run the multi-platform verification suite:
 
    ```bash
    git clone https://github.com/spencercguo/openmm-constantph.git
    cd openmm-constantph
-   git clone -b cphmd-aho2022 https://github.com/spencercguo/openmm.git
+   pixi install
+   pixi run build
+   pixi run test
    ```
 
-2. Create a Python virtual environment (Python 3.10 or newer; 3.13 is used locally) and install build and runtime dependencies:
+   - `pixi run build` clones the OpenMM fork (`cphmd-aho2022`) into `openmm/` if absent, configures CMake/Ninja for your OS/GPU (`Metal` + `OpenCL` + `CPU` on Apple Silicon macOS; `CUDA` + `CPU` on Linux), and installs the C++ libraries, plugins, and Python SWIG bindings directly into `.pixi/envs/default` (with `OPENMM_PLUGIN_DIR` and `LD_LIBRARY_PATH` configured automatically on activation).
+   - `pixi run test` runs `pytest -v tests/` across `Reference,CPU,OpenCL,Metal` on Apple Silicon macOS or `Reference,CPU,CUDA` on Linux (override with `OMM_CPH_PLATFORMS=... pixi run test`).
+   - Other useful tasks: `pixi run build-openmm` (incremental rebuild), `pixi run configure` (reconfigure CMake), `pixi run verify-platforms`, `pixi run test-unit`, and `pixi run benchmark`.
+
+3. **Google Colab / Linux `CUDA` one-liner** (auto-installs Pixi, builds OpenMM with `CUDA`, verifies platforms, runs `pytest`, and runs the `CUDA` $O(1)$ scaling benchmark):
 
    ```bash
-   python3 -m venv .venv
-   source .venv/bin/activate
-   python -m pip install --upgrade pip wheel setuptools
-   python -m pip install cython numpy scipy pytest swig
+   bash <(curl -fsSL https://raw.githubusercontent.com/spencercguo/openmm-constantph/main/scripts/colab_cuda_verify.sh)
    ```
 
-3. Configure, build, and install OpenMM and its Python SWIG bindings (requires `cmake`, `ninja`, a C++17 compiler, and `doxygen`):
-
-   ```bash
-   cmake -S openmm -B openmm/build -G Ninja \
-     -DCMAKE_BUILD_TYPE=Release \
-     -DCMAKE_INSTALL_PREFIX="$PWD/openmm/install" \
-     -DPYTHON_EXECUTABLE="$PWD/.venv/bin/python" \
-     -DSWIG_EXECUTABLE="$PWD/.venv/bin/swig" \
-     -DOPENMM_BUILD_CPU_LIB=ON \
-     -DOPENMM_BUILD_OPENCL_LIB=ON \
-     -DOPENMM_BUILD_METAL_LIB=ON \
-     -DOPENMM_BUILD_PME_PLUGIN=ON \
-     -DOPENMM_BUILD_PYTHON_WRAPPERS=ON
-
-   cmake --build openmm/build --target install
-   cmake --build openmm/build --target PythonInstall
-   ```
-
-   On Linux with NVIDIA GPUs, replace `-DOPENMM_BUILD_METAL_LIB=ON` with `-DOPENMM_BUILD_CUDA_LIB=ON`, or run `bash scripts/colab_cuda_verify.sh`.
-
-4. Install `omm_cph` in editable mode and run the verification suite:
-
-   ```bash
-   python -m pip install --no-build-isolation --no-deps -e .
-   OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,Metal pytest -v tests/
-   ```
+   Or from inside an existing clone: `bash scripts/colab_cuda_verify.sh`.
 
 ## Minimal Python example
 

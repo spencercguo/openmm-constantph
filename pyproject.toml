@@ -24,3 +24,53 @@ include = ["omm_cph*"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+# ---------------------------------------------------------------------------
+# Pixi workspace (all-in-one C++/Python build & test environment)
+# ---------------------------------------------------------------------------
+[tool.pixi.workspace]
+channels = ["conda-forge"]
+platforms = ["osx-arm64", "osx-64", "linux-64"]
+
+[tool.pixi.dependencies]
+python = ">=3.11,<3.14"
+cmake = ">=3.24"
+ninja = "*"
+swig = ">=4.1"
+doxygen = "*"
+cython = ">=3.0"
+numpy = ">=1.24"
+scipy = ">=1.10"
+pytest = ">=7.0"
+setuptools = ">=68.0"
+wheel = "*"
+pip = "*"
+
+[tool.pixi.pypi-dependencies]
+omm_cph = { path = ".", editable = true }
+
+[tool.pixi.activation.env]
+OPENMM_PLUGIN_DIR = "$CONDA_PREFIX/lib/plugins"
+
+[tool.pixi.target.linux-64.activation.env]
+LD_LIBRARY_PATH = "$CONDA_PREFIX/lib:$LD_LIBRARY_PATH"
+
+[tool.pixi.tasks]
+clone-openmm = { cmd = "bash scripts/build_openmm.sh clone", description = "Clone the OpenMM ConstantPHForce fork into openmm/ if absent" }
+configure = { cmd = "bash scripts/build_openmm.sh configure", depends-on = ["clone-openmm"], description = "Configure OpenMM CMake/Ninja build into the active Pixi prefix" }
+build-openmm = { cmd = "bash scripts/build_openmm.sh build", description = "Incrementally build and install OpenMM C++ libraries and Python bindings" }
+build = { cmd = "bash scripts/build_openmm.sh all", description = "Clone (if needed), configure, build, and install OpenMM + Python bindings" }
+verify-platforms = { cmd = "python -c \"import openmm; print('openmm:', openmm.__file__); print('platforms:', [openmm.Platform.getPlatform(i).getName() for i in range(openmm.Platform.getNumPlatforms())])\"", description = "Print installed OpenMM path and available platforms" }
+test-unit = { cmd = "pytest -v tests/test_workflow_units.py", description = "Run fast pure-Python workflow unit tests" }
+
+[tool.pixi.target.osx-arm64.tasks]
+test = { cmd = "bash -c 'OMM_CPH_PLATFORMS=\"${OMM_CPH_PLATFORMS:-Reference,CPU,OpenCL,Metal}\" pytest -v tests/ \"$@\"' --", description = "Run full multi-platform test suite (Reference, CPU, OpenCL, Metal)" }
+benchmark = { cmd = "python scripts/benchmark_scaling.py --platform Metal", description = "Run Metal GPU O(1) scaling benchmark (pass extra flags after --)" }
+
+[tool.pixi.target.osx-64.tasks]
+test = { cmd = "bash -c 'OMM_CPH_PLATFORMS=\"${OMM_CPH_PLATFORMS:-Reference,CPU,OpenCL}\" pytest -v tests/ \"$@\"' --", description = "Run multi-platform test suite (Reference, CPU, OpenCL)" }
+benchmark = { cmd = "python scripts/benchmark_scaling.py --platform OpenCL", description = "Run OpenCL O(1) scaling benchmark" }
+
+[tool.pixi.target.linux-64.tasks]
+test = { cmd = "bash -c 'OMM_CPH_PLATFORMS=\"${OMM_CPH_PLATFORMS:-Reference,CPU,CUDA}\" pytest -v tests/ \"$@\"' --", description = "Run full multi-platform test suite (Reference, CPU, CUDA)" }
+benchmark = { cmd = "python scripts/benchmark_scaling.py --platform CUDA", description = "Run CUDA GPU O(1) scaling benchmark (pass extra flags after --)" }

@@ -9,36 +9,34 @@ This guide covers:
 
 ## 1. Local Apple Silicon macOS Testing
 
-The local build (`openmm/build/`) compiles `Reference`, `CPU`, `OpenCL`, and `Metal` platforms along with Python 3.13 SWIG bindings installed into `/Users/Spencer/Documents/scratch/omm_cph/.venv/`.
+The local Pixi workspace (`pyproject.toml`, `pixi.lock`) provisions Python (3.11–3.13), `cmake`, `ninja`, `swig`, `doxygen`, `cython`, `numpy`, `scipy`, `pytest`, `setuptools`, `wheel`, `pip`, and editable `omm_cph` inside `.pixi/envs/default`. `pixi run build` (via `scripts/build_openmm.sh`) builds `Reference`, `CPU`, `OpenCL`, and `Metal` in `openmm/build/` and installs OpenMM + Python SWIG bindings directly into `$CONDA_PREFIX` (`.pixi/envs/default`), with `OPENMM_PLUGIN_DIR="$CONDA_PREFIX/lib/plugins"` set automatically on activation.
 
 > [!WARNING]
-> The macOS sandbox blocks `OpenCL` and `Metal` GPU device access. Run `OpenCL` / `Metal` pytest runs and GPU benchmarks outside the sandbox (standard terminal or `BypassSandbox=true`).
+> The macOS sandbox blocks `OpenCL` and `Metal` GPU device access. Run `OpenCL` / `Metal` pytest runs and GPU benchmarks outside the sandbox (standard terminal or `BypassSandbox=true`). Inside offline/sandboxed shells, use `pixi run --frozen ...` so Pixi skips lockfile network checks.
 
 ### Selecting Platforms via `OMM_CPH_PLATFORMS`
-`tests/test_cphmd_core.py` and `tests/test_end_to_end_workflow.py` parameterize their physics, finite-difference, constraint, conservation, calibration, and titration tests over the comma-separated environment variable `OMM_CPH_PLATFORMS` (default: `Reference`).
+`tests/test_cphmd_core.py` and `tests/test_end_to_end_workflow.py` parameterize their physics, finite-difference, constraint, conservation, calibration, and titration tests over the comma-separated environment variable `OMM_CPH_PLATFORMS` (which `pixi run test` defaults to `Reference,CPU,OpenCL,Metal` on `osx-arm64` and `Reference,CPU,CUDA` on `linux-64`).
 
 ```bash
-# Reference only (double precision, fastest compile/test loop)
-OMM_CPH_PLATFORMS=Reference \
-  /Users/Spencer/Documents/scratch/omm_cph/.venv/bin/pytest \
-  /Users/Spencer/Documents/scratch/omm_cph/tests/ -v
+# Reference only (double precision, fastest compile/test loop; safe inside sandbox)
+OMM_CPH_PLATFORMS=Reference pixi run --frozen test
+
+# Fast pure-Python workflow unit tests (14/14)
+pixi run test-unit
 
 # Full local Apple Silicon suite (84/84 tests: 54 core + 16 end-to-end + 14 workflow unit tests)
-OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,Metal \
-  /Users/Spencer/Documents/scratch/omm_cph/.venv/bin/pytest \
-  /Users/Spencer/Documents/scratch/omm_cph/tests/ -v
+pixi run test
 ```
 
 ### Precision & Apple Silicon Metal Kernel Notes
 - `Reference` executes nonbonded + PME math in `double` precision (`fd` step $h = 10^{-5}$, tolerance $10^{-6}$).
 - `CPU`, `OpenCL`, `Metal`, `CUDA`, and `HIP` execute nonbonded + PME accumulation in single (`float32` / 64-bit fixed-point) precision by default, so finite-difference checks automatically adjust step size ($h = 5 \times 10^{-3}$ for electrostatic FD, $10^{-4}$ for lambda-space FD) and tolerances ($10^{-3}$).
-- **Metal double-float `cph_df`**: Apple Silicon Metal shaders do not support raw `double`. `platforms/common/src/kernels/constantPH.cc` uses portable double-float (`float2` `cph_df`) arithmetic when `USE_DOUBLE_PRECISION` is unset, achieving $\sim 10^{-14}$ precision in $\lambda$-space integration, Gram constraint projection, and $V^{\text{MM}}/V^{\text{pH}}/V^{\text{dwp}}$.
+- **Portable `cph_df` (`Metal` / `OpenCL` vs. `CUDA` / `HIP`)**: Apple Silicon Metal shaders do not support raw `double`. `platforms/common/src/kernels/constantPH.cc` uses pure `float2` double-float arithmetic when `USE_DOUBLE_PRECISION` is unset on `Metal`/`OpenCL`, and under `#elif defined(__CUDA_ARCH__) || defined(USE_HIP)` keeps the `float2` buffer layout (`typedef float2 cph_df`) while performing operations in native IEEE-754 `double` so CUDA's `--use_fast_math` flag cannot break Dekker/Knuth error-free transformations. Both paths achieve $\sim 10^{-14}$ precision in $\lambda$-space integration, Gram constraint projection, and $V^{\text{MM}}/V^{\text{pH}}/V^{\text{dwp}}$.
 - **Metal `rewriteKernelArgs` constraint**: `platforms/common/src/kernels/pme.cc` uses nested `#ifdef COMPUTE_ELECTROSTATIC_POTENTIAL` / `#ifndef USE_LJPME` in `gridInterpolateForce`'s parameter list because `MetalContext::rewriteKernelArgs` (`MetalContext.cpp:344-345`) parses kernel arguments with regex `KERNEL void[\s\S]*?\(([\s\S]*?)\)` and truncates at `)`.
 - **Current `CUDA` / `HIP` status**: `nonbonded.cu`, `nonbonded.hip`, `Cuda*`, and `Hip*` integration (`3e35bda`) mirrors `OpenCL` and `Metal` symmetrically, but has **not yet been compiled or tested on NVIDIA/AMD hardware**.
 - Verify active plugin discovery with:
   ```bash
-  /Users/Spencer/Documents/scratch/omm_cph/.venv/bin/python -c \
-    "import openmm; print(openmm.__file__, [openmm.Platform.getPlatform(i).getName() for i in range(openmm.Platform.getNumPlatforms())])"
+  pixi run verify-platforms
   ```
 
 ### Measured Local $O(1)$ Scaling Results (`scripts/benchmark_scaling.py`)
@@ -47,14 +45,11 @@ Both `CPU` and `Metal` benchmarks run explicit TIP3P PME boxes (`cutoff_nm = 0.9
 
 ```bash
 # Metal GPU benchmark (9,720 atoms, 1,000 steps + 100 warmup)
-/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/python \
-  /Users/Spencer/Documents/scratch/omm_cph/scripts/benchmark_scaling.py \
-  --platform Metal --n-waters 3000 --steps 1000 --warmup-steps 100 \
+pixi run benchmark -- --n-waters 3000 --steps 1000 --warmup-steps 100 \
   --site-counts 1 10 50 100 --json-out docs/benchmark_metal.json
 
 # CPU benchmark (3,720 atoms, 200 steps + 20 warmup)
-/Users/Spencer/Documents/scratch/omm_cph/.venv/bin/python \
-  /Users/Spencer/Documents/scratch/omm_cph/scripts/benchmark_scaling.py \
+pixi run python scripts/benchmark_scaling.py \
   --platform CPU --n-waters 1000 --steps 200 --warmup-steps 20 \
   --site-counts 1 10 50 100 --json-out docs/benchmark_cpu.json
 ```
@@ -119,72 +114,64 @@ git push -u origin cphmd-aho2022
 Because macOS does not have NVIDIA CUDA hardware, CUDA verification and GPU $\mathcal{O}(1)$ scaling benchmarks are run on a Linux GPU instance (Google Colab T4/L4/A100 or GCP VM with CUDA Toolkit installed).
 
 ### 3.1 Clone & Environment Setup (Colab / Ubuntu Linux)
+Pixi manages the entire C++ and Python toolchain (`cmake`, `ninja`, `swig`, `doxygen`, `cython`, `numpy`, `scipy`, `pytest`, `setuptools`, `wheel`, `pip`, and editable `omm_cph`) without requiring `apt-get`, `venv`, or `virtualenv`:
+
 ```bash
 # Check GPU and CUDA toolkit
 nvidia-smi
 nvcc --version
 
-# Install build tools (Ubuntu/Colab)
-sudo apt-get update && sudo apt-get install -y cmake ninja-build swig doxygen python3-venv
+# Clone openmm-constantph
+git clone -b main https://github.com/spencercguo/openmm-constantph.git
+cd openmm-constantph
 
-# Clone personal OpenMM fork (cphmd-aho2022) and outer omm_cph repo
-git clone -b cphmd-aho2022 https://github.com/spencercguo/openmm.git
-# (Also copy or clone tests/test_cphmd_core.py and omm_cph/ into the workspace)
-
-python3 -m venv .venv
-source .venv/bin/activate
-pip install --upgrade pip cython numpy scipy pytest wheel setuptools
+# Install Pixi and resolve the locked environment (.pixi/envs/default)
+curl -fsSL https://pixi.sh/install.sh | bash
+export PATH="$HOME/.pixi/bin:$PATH"
+pixi install
 ```
 
 ### 3.2 Configure, Build, and Install OpenMM with CUDA
 ```bash
-mkdir -p openmm/build openmm/install
-cmake -S openmm -B openmm/build -G Ninja \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DCMAKE_INSTALL_PREFIX=$PWD/openmm/install \
-  -DPYTHON_EXECUTABLE=$PWD/.venv/bin/python \
-  -DSWIG_EXECUTABLE=$(which swig) \
-  -DOPENMM_BUILD_CUDA_LIB=ON \
-  -DOPENMM_BUILD_OPENCL_LIB=ON \
-  -DOPENMM_BUILD_CPU_LIB=ON \
-  -DOPENMM_BUILD_PME_PLUGIN=ON \
-  -DOPENMM_BUILD_PYTHON_WRAPPERS=ON
+# Clone openmm (cphmd-aho2022) if absent, configure with CUDA=ON (auto-detected via nvcc),
+# build C++ libraries + Python bindings, and install directly into $CONDA_PREFIX (.pixi/envs/default)
+pixi run build
 
-cmake --build openmm/build --target install -j$(nproc)
-cmake --build openmm/build --target PythonInstall -j$(nproc)
+# Optional: configure with OpenCL, CTest suites, C/Fortran wrappers, or custom job count
+# BUILD_OPENCL=ON BUILD_TESTING=ON BUILD_C_FORTRAN_WRAPPERS=ON BUILD_JOBS=$(nproc) pixi run configure
+# pixi run build-openmm   # Fast incremental C++ + PythonInstall rebuild
 ```
 
-*(Note: on Colab/Linux, ensure OpenMM's `install/lib` is on `LD_LIBRARY_PATH` if needed: `export LD_LIBRARY_PATH=$PWD/openmm/install/lib:$LD_LIBRARY_PATH`.)*
+*(Pixi activation automatically sets `OPENMM_PLUGIN_DIR="$CONDA_PREFIX/lib/plugins"` and prepends `$CONDA_PREFIX/lib` to `LD_LIBRARY_PATH` on `linux-64`.)*
 
 ### 3.3 Automated Colab / GCP Script (`scripts/colab_cuda_verify.sh`)
-The repository ships an automated end-to-end CUDA verification script (`scripts/colab_cuda_verify.sh`) that checks `nvidia-smi` / `nvcc`, installs build dependencies, checks out `cphmd-aho2022`, builds `OpenMMCUDA` + `OpenMMOpenCL` + `OpenMMCPU` + `PythonInstall`, runs `OMM_CPH_PLATFORMS=Reference,CPU,CUDA pytest -v tests/`, and executes `scripts/benchmark_scaling.py` on `CUDA`:
+The repository ships an automated end-to-end Pixi verification script (`scripts/colab_cuda_verify.sh`) that checks `nvidia-smi` / `nvcc`, bootstraps Pixi (no `apt-get`, `venv`, or `virtualenv`), runs `pixi install`, syncs `openmm` (`cphmd-aho2022`), runs `pixi run build`, runs `pixi run verify-platforms` and `OMM_CPH_PLATFORMS=Reference,CPU,CUDA pixi run test`, and executes `pixi run benchmark` on `CUDA`:
 
 ```bash
 # Default run (3000 waters, 2000 timed steps)
 bash scripts/colab_cuda_verify.sh
 
-# Or customize water count / steps / parallel build jobs:
+# Or customize water count / steps / parallel build jobs / OpenCL / CTest:
 BENCH_WATERS=3000 BENCH_STEPS=2000 BUILD_JOBS=$(nproc) bash scripts/colab_cuda_verify.sh
 ```
 
 Or run the verification commands manually after building:
 ```bash
 # Verify CUDA platform is detected
-python -c "import openmm; print([openmm.Platform.getPlatform(i).getName() for i in range(openmm.Platform.getNumPlatforms())])"
+pixi run verify-platforms
 
-# Run full core + end-to-end suite on Reference, CPU, OpenCL, and CUDA
-OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,CUDA pytest tests/ -v
+# Run full core + end-to-end suite on Reference, CPU, and CUDA
+OMM_CPH_PLATFORMS=Reference,CPU,CUDA pixi run test
 
-# Also verify OpenMM's native CUDA nonbonded & PME tests still pass
-ctest --test-dir openmm/build -R "CudaNonbonded|CudaPme" --output-on-failure
+# Also verify OpenMM's native CUDA nonbonded & PME tests (if configured with BUILD_TESTING=ON)
+pixi run ctest --test-dir openmm/build -R "CudaNonbonded|CudaPme" --output-on-failure
 ```
 
 ### 3.4 $\mathcal{O}(1)$ Scaling Benchmark Protocol (`scripts/benchmark_scaling.py`)
 `scripts/benchmark_scaling.py` builds a deterministic explicit TIP3P + 7-atom solute + `BUF` ($M=20$) PME box with identical total atom counts for fixed-charge MD (verifying zero overhead from `#ifdef COMPUTE_ELECTROSTATIC_POTENTIAL` compile-time guards) and CpHMD across `--site-counts 1 10 50 100`:
 
 ```bash
-python scripts/benchmark_scaling.py \
-  --platform CUDA \
+pixi run benchmark -- \
   --n-waters 3000 \
   --steps 2000 \
   --warmup-steps 200 \
@@ -195,4 +182,4 @@ python scripts/benchmark_scaling.py \
 **Verification checks**:
 - Throughput remains flat ($\mathcal{O}(1)$) from `1` to `100` titratable sites.
 - Record base overhead vs. fixed-charge MD (compare with Metal's ~35–39% base offset prior to `isTitratable` atomic guards).
-- Run `tests/test_cphmd_core.py` on `CUDA` to verify analytical $\partial V / \partial \lambda$ vs. numerical finite differences and multi-step dynamics parity with `Reference`.
+- Run `tests/test_cphmd_core.py` on `CUDA` to verify analytical $\partial V / \partial \lambda$ vs. numerical finite differences and multi-step dynamics parity with `Reference` (including native `double` `cph_df` arithmetic under `__CUDA_ARCH__`/`USE_HIP` in `constantPH.cc` under `--use_fast_math`).
