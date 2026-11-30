@@ -97,7 +97,7 @@ OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,Metal \
 - **Verified**: **14/14** unit tests (`tests/test_workflow_units.py`) + **16/16** end-to-end explicit-solvent workflow tests (`tests/test_end_to_end_workflow.py` across `Reference`, `CPU`, `OpenCL`, `Metal`).
 
 ### [x] Step 8 — End-to-End Validation & $\mathcal{O}(1)$ Scaling Benchmarks (outer commits `09d69ab`, `6268a1a`)
-- **Verified**: **84/84 tests passing** across `Reference`, `CPU`, `OpenCL`, and `Metal`; flat $O(1)$ scaling measured from `1` to `100` sites on `Metal` (`docs/benchmark_metal.json`, 9,720 atoms, `109.2–111.2 ns/day`) and `CPU` (`docs/benchmark_cpu.json`, 3,720 atoms, `55.2–52.3 ns/day`); `scripts/colab_cuda_verify.sh` prepared for CUDA validation.
+- **Verified**: **84/84 tests passing** across `Reference`, `CPU`, `OpenCL`, and `Metal`; $O(1)$ scaling measured from `1` to `100` sites on `Metal` (`docs/benchmark_metal.json`, 9,720 atoms, `135.8–123.2 ns/day`, `+13.2–25.2%` overhead; and `+1.8–6.9%` for `1–10` sites on 18,090 atoms) and `CPU` (`docs/benchmark_cpu.json`, 3,720 atoms, `55.2–52.3 ns/day`); `scripts/colab_cuda_verify.sh` prepared for CUDA validation.
 
 ---
 
@@ -105,7 +105,7 @@ OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,Metal \
 
 See [../HANDOFF.md](../HANDOFF.md#5-prioritized-next-workstreams) for exact commands:
 1. **CUDA Verification**: Push `main` (and verify `origin/cphmd-aho2022`), then run `scripts/colab_cuda_verify.sh` on Google Colab / GCP.
-2. **GPU Overhead Optimization**: Guard `phiBuffer` `ATOMIC_ADD` with `isTitratable` in `nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}` and profile `computeParamsKernel`/`computeExclusionParamsKernel`.
+2. **GPU Overhead Optimization (Completed in `openmm` `04556c7`)**: Guarded `phiBuffer` computation and `ATOMIC_ADD` with `isTitratable` / `tileHasTitratable` across direct-space, PME, Ewald, exclusions, and 1-4 kernels, registered `electrostaticPotential` with `addAutoclearBuffer`, and switched to incremental titratable-only charge/exclusion/Ewald energy updates.
 3. **Production CHARMM36m + TIP3P Calibration**: Run model-compound TI + IBR for `ASP`, `GLU`, 3-state `HIS`, `LYS`, `TYR`, `CYS`, and `BUF` and save calibrated JSON parameters.
 4. **Full Protein $\text{p}K_a$ Benchmark**: Validate Cardiotoxin V / HEWL / BBL against experimental $\text{p}K_a$s.
 5. **Optional Extensions**: pH-REMD driver, Amber parameter library, C/Fortran wrapper compatibility.

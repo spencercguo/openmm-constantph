@@ -62,11 +62,13 @@ Both `CPU` and `Metal` benchmarks run explicit TIP3P PME boxes (`cutoff_nm = 0.9
 #### Apple Silicon Metal GPU (`docs/benchmark_metal.json`, 9,720 atoms)
 | Mode | Titratable Sites | $\lambda$ Coords | Elapsed (s) | Throughput (ns/day) | Overhead vs. Fixed |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| Fixed-charge MD | 0 | 0 | 1.1347 | 152.3 | +0.0% |
-| Constant-pH MD | 1 | 2 | 1.5824 | 109.2 | +39.5% |
-| Constant-pH MD | 10 | 11 | 1.5336 | 112.7 | +35.2% |
-| Constant-pH MD | 50 | 51 | 1.5579 | 110.9 | +37.3% |
-| Constant-pH MD | 100 | 101 | 1.5542 | 111.2 | +37.0% |
+| Fixed-charge MD | 0 | 0 | 1.1205 | 154.2 | +0.0% |
+| Constant-pH MD | 1 | 2 | 1.2725 | 135.8 | +13.6% |
+| Constant-pH MD | 10 | 11 | 1.2684 | 136.2 | +13.2% |
+| Constant-pH MD | 50 | 51 | 1.3991 | 123.5 | +24.9% |
+| Constant-pH MD | 100 | 101 | 1.4029 | 123.2 | +25.2% |
+
+*(On a 6,000-water Metal box / 18,090 atoms, 500 steps + 100 warmup: `104.3 ns/day` fixed-charge vs. `102.5 ns/day` (`+1.8%`) at 1 site and `97.6 ns/day` (`+6.9%`) at 10 sites.)*
 
 #### Apple Silicon CPU (`docs/benchmark_cpu.json`, 3,720 atoms)
 | Mode | Titratable Sites | $\lambda$ Coords | Elapsed (s) | Throughput (ns/day) | Overhead vs. Fixed |
@@ -77,8 +79,8 @@ Both `CPU` and `Metal` benchmarks run explicit TIP3P PME boxes (`cutoff_nm = 0.9
 | Constant-pH MD | 50 | 51 | 0.6285 | 55.0 | +8.5% |
 | Constant-pH MD | 100 | 101 | 0.6613 | 52.3 | +14.1% |
 
-> [!TIP]
-> **GPU base overhead optimization opportunity**: Metal throughput is completely flat ($O(1)$) from 1 to 100 sites (`109.2–111.2 ns/day`), with a ~35–39% flat base offset vs. fixed-charge MD. Guarding `phiBuffer` `ATOMIC_ADD` / `localPhi` writes with `isTitratable` in `nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}` (so non-titratable water–water pairs skip fixed-point potential atomics) and profiling `computeParamsKernel` / `computeExclusionParamsKernel` are the top performance-tuning targets.
+> [!NOTE]
+> **GPU base overhead optimizations (`openmm` `04556c7`)**: Guarding `phiBuffer` computation and `ATOMIC_ADD`s with `isTitratable` / warp-uniform `tileHasTitratable` across direct-space, PME, Ewald, exclusions, and 1-4 kernels, registering `electrostaticPotential` with `addAutoclearBuffer`, and replacing per-step full-system `computeParamsKernel`/`computeExclusionParamsKernel` with sparse titratable-only updates reduced Metal overhead on 9,720 atoms from `+35.2–39.5%` to `+13.2–13.6%` (`1–10` sites) and `+24.9–25.2%` (`50–100` sites), and to `+1.8%` (`1` site) / `+6.9%` (`10` sites) on 18,090 atoms.
 
 ---
 

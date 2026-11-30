@@ -14,7 +14,7 @@ We have implemented **scalable constant-pH molecular dynamics ($\lambda$-dynamic
   - `tests/test_end_to_end_workflow.py`: **16/16** passed (`Reference`, `CPU`, `OpenCL`, `Metal`)
   - `tests/test_workflow_units.py`: **14/14** passed (pure-Python parameter, fitting, builder, reporter, and analysis units)
 - **$O(1)$ scaling in titratable site count verified** on explicit TIP3P PME boxes (`scripts/benchmark_scaling.py`):
-  - **Metal GPU** (9,720 atoms, 1,000 steps + 100 warmup, `docs/benchmark_metal.json`): flat throughput from `1` site (`109.2 ns/day`, `+39.5%`) to `100` sites (`111.2 ns/day`, `+37.0%`) vs. fixed-charge MD (`152.3 ns/day`).
+  - **Metal GPU** (9,720 atoms, 1,000 steps + 100 warmup, `docs/benchmark_metal.json`): `135.8 ns/day` (`+13.6%`) at `1` site and `136.2 ns/day` (`+13.2%`) at `10` sites, to `123.5 ns/day` (`+24.9%`) at `50` sites and `123.2 ns/day` (`+25.2%`) at `100` sites vs. fixed-charge MD (`154.2 ns/day`). On a larger 6,000-water box (18,090 atoms, 500 steps + 100 warmup), overhead is `+1.8%` (`102.5 ns/day` at `1` site) and `+6.9%` (`97.6 ns/day` at `10` sites) vs. fixed-charge MD (`104.3 ns/day`).
   - **CPU** (3,720 atoms, 200 steps + 20 warmup, `docs/benchmark_cpu.json`): `55.2 ns/day` (`+8.1%`) at `1` site to `52.3 ns/day` (`+14.1%`) at `100` sites vs. fixed-charge MD (`59.6 ns/day`).
 - **CUDA & HIP status**: Code-complete and symmetric with `OpenCL`/`Metal` in `openmm` (`3e35bda`), **not yet compiled or tested on NVIDIA/AMD hardware**.
 
@@ -24,8 +24,8 @@ We have implemented **scalable constant-pH molecular dynamics ($\lambda$-dynamic
 
 | Repo | Path | Branch | Tracking / Remotes | Current HEAD |
 | :--- | :--- | :--- | :--- | :--- |
-| **Outer workspace** | `/Users/Spencer/Documents/scratch/omm_cph` | `main` | Ahead 4 commits of `origin/main` | `6268a1a` |
-| **OpenMM 8.7.0 fork** | `/Users/Spencer/Documents/scratch/omm_cph/openmm` | `cphmd-aho2022` | `origin` $\to$ `https://github.com/spencercguo/openmm.git` (in sync: `0/0`)<br>`upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`) | `3e35bda` |
+| **Outer workspace** | `/Users/Spencer/Documents/scratch/omm_cph` | `main` | Ahead of `origin/main` | `dada1a9`+ |
+| **OpenMM 8.7.0 fork** | `/Users/Spencer/Documents/scratch/omm_cph/openmm` | `cphmd-aho2022` | `origin` $\to$ `https://github.com/spencercguo/openmm.git` (ahead 1 commit: `04556c7`)<br>`upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`) | `04556c7` |
 
 Key recent commits:
 - **Outer `main`**:
@@ -35,6 +35,7 @@ Key recent commits:
   - `07f711f`: Verify `Reference` platform (15/15 tests passing) and update progress
   - `648f15d`: Add `omm_cph` Python workflow package and unit tests
 - **OpenMM `cphmd-aho2022`**:
+  - `04556c7`: Optimize GPU `ConstantPHForce` overhead (`isTitratable` / warp-uniform `tileHasTitratable` guards across direct-space nonbonded, PME, Ewald, exclusions, and 1-4 kernels; `addAutoclearBuffer` for `electrostaticPotential`; incremental titratable-only charge/exclusion/Ewald energy updates)
   - `3e35bda`: Add `CPU`, `cpupme`, and `Common` GPU (`OpenCL`, `Metal`, `CUDA`, `HIP`) `ConstantPHForce` kernels
   - `89e5dfd`: Add `ConstantPHForce` core API, math, serialization, SWIG bindings, and `Reference` platform
 
@@ -120,9 +121,10 @@ OMM_CPH_PLATFORMS=Reference,CPU,OpenCL,Metal \
 1. **Workstream 1 — Verify `CUDA` on Google Colab / GCP**:
    - Push outer `main` (`git -C /Users/Spencer/Documents/scratch/omm_cph push origin main`) and ensure `openmm` `cphmd-aho2022` is pushed (`git -C /Users/Spencer/Documents/scratch/omm_cph/openmm push -u origin cphmd-aho2022`; currently `0/0` synced with `origin/cphmd-aho2022`).
    - Run `bash scripts/colab_cuda_verify.sh` on a CUDA GPU instance to build `OpenMMCUDA`, run `OMM_CPH_PLATFORMS=Reference,CPU,CUDA pytest -v tests/`, run native `ctest -R "CudaNonbonded|CudaPme"`, and measure `CUDA` $O(1)$ scaling. Fix any `nvcc`/NVRTC warnings or issues.
-2. **Workstream 2 — Optimize GPU base overhead (~35–39% flat on Metal)**:
-   - Guard `phiBuffer` `ATOMIC_ADD` (`saveSinglePhi` / `localPhi` flush) in `platforms/{cuda,opencl,hip,metal}/src/kernels/nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}` with `isTitratable` so non-titratable water–water pairs skip fixed-point potential atomics (expected to cut base GPU overhead from ~35% toward ~5–10% while preserving $O(1)$ scaling).
-   - Profile `computeParamsKernel` and `computeExclusionParamsKernel` (`CommonCalcNonbondedForce.cpp:1165-1168`) vs. updating only titratable atoms and their exclusions each step.
+2. **Workstream 2 — Optimize GPU base overhead (Completed in `04556c7`)**:
+   - Guarded `phiBuffer` computation and `ATOMIC_ADD`s with `isTitratable` and warp-uniform `tileHasTitratable` across `nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}`, `coulombLennardJones.cc`, `pme.cc`, `pmeExclusions.cc`, and `ewald.cc`.
+   - Registered `electrostaticPotential` with `addAutoclearBuffer` and replaced per-step full-system `computeParamsKernel`/`computeExclusionParamsKernel` with sparse titratable-only charge, exclusion, 1-4, and Ewald energy updates (`scatterTitratableCharges`, `updateTitratableExclusions`, `addConstantPHEwaldEnergy`, titratable-only `addSelfAndPlasmaPotentials`).
+   - Reduced Metal overhead on 9,720 atoms from `+35.2–39.5%` to `+13.2–13.6%` (`1–10` sites) and `+24.9–25.2%` (`50–100` sites), and to `+1.8%` (`1` site) / `+6.9%` (`10` sites) on 18,090 atoms.
 3. **Workstream 3 — Production CHARMM36m + TIP3P Model-Compound Calibration**:
    - Run `run_ti_calibration_1d` + `inverse_boltzmann_refinement_1d` (and `fit_multisite_calibration_polynomial` for 3-state `HIS`) on blocked `ACE-X-NH2` compounds + `BUF` in OpenMM CHARMM36m TIP3P (`ASP`, `GLU`, `HIS`, `LYS`, `TYR`, `CYS`).
    - Save calibrated parameters to JSON via `save_parameter_library()` and verify model-compound $\text{p}K_a$ recovery within $\pm 0.1$ pH units.

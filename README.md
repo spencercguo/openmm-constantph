@@ -145,7 +145,7 @@ print(f"Deprotonated fraction: {result.deprot_fraction:.3f} +/- {result.deprot_s
 
 | Platform | System size | Fixed-charge MD (ns/day) | 1 site (ns/day / overhead) | 10 sites (ns/day / overhead) | 50 sites (ns/day / overhead) | 100 sites (ns/day / overhead) | Benchmark data |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| `Metal` (Apple Silicon) | 3,000 waters, 9,720 atoms, 1,000 steps | 152.3 | 109.2 (+39.5%) | 112.7 (+35.2%) | 110.9 (+37.3%) | 111.2 (+37.0%) | [docs/benchmark_metal.json](docs/benchmark_metal.json) |
+| `Metal` (Apple Silicon) | 3,000 waters, 9,720 atoms, 1,000 steps | 154.2 | 135.8 (+13.6%) | 136.2 (+13.2%) | 123.5 (+24.9%) | 123.2 (+25.2%) | [docs/benchmark_metal.json](docs/benchmark_metal.json) |
 | `CPU` (Apple Silicon) | 1,000 waters, 3,720 atoms, 200 steps | 59.6 | 55.2 (+8.1%) | 56.6 (+5.4%) | 55.0 (+8.5%) | 52.3 (+14.1%) | [docs/benchmark_cpu.json](docs/benchmark_cpu.json) |
 
 ## Documentation map

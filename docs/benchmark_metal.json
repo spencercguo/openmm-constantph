@@ -12,8 +12,8 @@
       "n_sites": 0,
       "n_lambda_coords": 0,
       "total_atoms": 9720,
-      "elapsed_s": 1.1347255409928039,
-      "ns_per_day": 152.2835203381536,
+      "elapsed_s": 1.1204513339998812,
+      "ns_per_day": 154.22356576891568,
       "overhead_pct": 0.0
     },
     {
@@ -21,36 +21,36 @@
       "n_sites": 1,
       "n_lambda_coords": 2,
       "total_atoms": 9720,
-      "elapsed_s": 1.5824149579857476,
-      "ns_per_day": 109.20018110796724,
-      "overhead_pct": 39.45354192003535
+      "elapsed_s": 1.272496499999761,
+      "ns_per_day": 135.79605130547114,
+      "overhead_pct": 13.569992857886673
     },
     {
       "mode": "Constant-pH MD",
       "n_sites": 10,
       "n_lambda_coords": 11,
       "total_atoms": 9720,
-      "elapsed_s": 1.533608291996643,
-      "ns_per_day": 112.67544711500443,
-      "overhead_pct": 35.15235504920821
+      "elapsed_s": 1.268442208000124,
+      "ns_per_day": 136.23009303076037,
+      "overhead_pct": 13.208148315726724
     },
     {
       "mode": "Constant-pH MD",
       "n_sites": 50,
       "n_lambda_coords": 51,
       "total_atoms": 9720,
-      "elapsed_s": 1.5579284580308013,
-      "ns_per_day": 110.9165180912201,
-      "overhead_pct": 37.2956192268066
+      "elapsed_s": 1.3991386249999778,
+      "ns_per_day": 123.50455981443778,
+      "overhead_pct": 24.872770690112468
     },
     {
       "mode": "Constant-pH MD",
       "n_sites": 100,
       "n_lambda_coords": 101,
       "total_atoms": 9720,
-      "elapsed_s": 1.5542262499802746,
-      "ns_per_day": 111.18072417203935,
-      "overhead_pct": 36.96935460009453
+      "elapsed_s": 1.4029027080005108,
+      "ns_per_day": 123.17318871405092,
+      "overhead_pct": 25.20871415202934
     }
   ]
 }

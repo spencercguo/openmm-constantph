@@ -29,11 +29,13 @@ Implement the scalable constant-pH molecular dynamics ($\lambda$-dynamics) workf
 ### Apple Silicon Metal GPU (9,720 atoms, 1,000 steps + 100 warmup, `docs/benchmark_metal.json`)
 | Mode | Titratable Sites | $\lambda$ Coords | Elapsed (s) | Throughput (ns/day) | Overhead vs. Fixed |
 | :--- | ---: | ---: | ---: | ---: | ---: |
-| Fixed-charge MD | 0 | 0 | 1.1347 | 152.3 | +0.0% |
-| Constant-pH MD | 1 | 2 | 1.5824 | 109.2 | +39.5% |
-| Constant-pH MD | 10 | 11 | 1.5336 | 112.7 | +35.2% |
-| Constant-pH MD | 50 | 51 | 1.5579 | 110.9 | +37.3% |
-| Constant-pH MD | 100 | 101 | 1.5542 | 111.2 | +37.0% |
+| Fixed-charge MD | 0 | 0 | 1.1205 | 154.2 | +0.0% |
+| Constant-pH MD | 1 | 2 | 1.2725 | 135.8 | +13.6% |
+| Constant-pH MD | 10 | 11 | 1.2684 | 136.2 | +13.2% |
+| Constant-pH MD | 50 | 51 | 1.3991 | 123.5 | +24.9% |
+| Constant-pH MD | 100 | 101 | 1.4029 | 123.2 | +25.2% |
+
+*(6,000-water Metal box, 18,090 atoms, 500 steps + 100 warmup: `104.3 ns/day` fixed-charge vs. `102.5 ns/day` (`+1.8%`) at 1 site and `97.6 ns/day` (`+6.9%`) at 10 sites.)*
 
 ### Apple Silicon CPU (3,720 atoms, 200 steps + 20 warmup, `docs/benchmark_cpu.json`)
 | Mode | Titratable Sites | $\lambda$ Coords | Elapsed (s) | Throughput (ns/day) | Overhead vs. Fixed |
@@ -47,7 +49,7 @@ Implement the scalable constant-pH molecular dynamics ($\lambda$-dynamics) workf
 ## Prioritized Next Workstreams
 See [../HANDOFF.md](../HANDOFF.md#5-prioritized-next-workstreams) for exact starting steps:
 1. **Verify `CUDA` on Google Colab / GCP**: Push `main` (and verify `origin/cphmd-aho2022` is up to date), then run `bash scripts/colab_cuda_verify.sh` to compile `OpenMMCUDA`, run `OMM_CPH_PLATFORMS=Reference,CPU,CUDA pytest -v tests/`, and benchmark `CUDA` $O(1)$ scaling.
-2. **Optimize GPU base overhead (~35–39% flat on Metal)**: Guard `phiBuffer` `ATOMIC_ADD` / `localPhi` writes in `nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}` using `isTitratable` so water–water pairs skip fixed-point potential atomics, and profile `computeParamsKernel` / `computeExclusionParamsKernel` vs. sparse titratable-only updates.
+2. **Optimize GPU base overhead (Completed in `openmm` `04556c7`)**: Guarded `phiBuffer` computation and atomics with `isTitratable` / `tileHasTitratable` across direct-space nonbonded, PME, Ewald, exclusions, and 1-4 kernels, registered `electrostaticPotential` with `addAutoclearBuffer`, and switched to incremental titratable-only charge/exclusion/Ewald energy updates (cutting Metal overhead on 9,720 atoms from `+35.2–39.5%` to `+13.2–13.6%` at 1–10 sites, and `+1.8–6.9%` on 18,090 atoms).
 3. **Production CHARMM36m + TIP3P model-compound calibration**: Calibrate `ASP`, `GLU`, 3-state `HIS`, `LYS`, `TYR`, `CYS`, and `BUF` via TI + IBR in OpenMM and persist via `save_parameter_library()`.
 4. **Full protein $\text{p}K_a$ validation benchmark** (e.g., Cardiotoxin V, HEWL, or BBL) against experiment and Aho et al. (2022) / Buslaev et al. (2022).
 5. **Optional extensions**: pH-REMD driver, Amber force-field library, C/Fortran wrapper `skipMethods` support.

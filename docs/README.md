@@ -13,7 +13,7 @@ Native core-fork implementation of **scalable constant-pH molecular dynamics ($\
   - `tests/test_end_to_end_workflow.py`: **16/16** passed (`Reference`, `CPU`, `OpenCL`, `Metal`)
   - `tests/test_workflow_units.py`: **14/14** passed
 - **$O(1)$ Scaling Benchmarks** (`scripts/benchmark_scaling.py`):
-  - **Apple Silicon Metal** (`docs/benchmark_metal.json`, 9,720 atoms, 1,000 steps): `152.3 ns/day` fixed-charge MD vs. `109.2 ns/day` (`1` site) to `111.2 ns/day` (`100` sites).
+  - **Apple Silicon Metal** (`docs/benchmark_metal.json`, 9,720 atoms, 1,000 steps): `154.2 ns/day` fixed-charge MD vs. `135.8 ns/day` (`1` site, `+13.6%`) to `123.2 ns/day` (`100` sites, `+25.2%`), and `+1.8%` / `+6.9%` (`1` / `10` sites) on 18,090 atoms.
   - **Apple Silicon CPU** (`docs/benchmark_cpu.json`, 3,720 atoms, 200 steps): `59.6 ns/day` fixed-charge MD vs. `55.2 ns/day` (`1` site) to `52.3 ns/day` (`100` sites).
 - **CUDA / HIP**: Implemented symmetrically in `platforms/common/` and `platforms/{cuda,hip}/` (`3e35bda`); ready for hardware verification via `scripts/colab_cuda_verify.sh`.
 
