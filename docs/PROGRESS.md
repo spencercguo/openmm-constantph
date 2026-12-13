@@ -6,8 +6,8 @@
 Implement the scalable constant-pH molecular dynamics ($\lambda$-dynamics) workflow from **Aho et al., JCTC 2022**, **Buslaev et al., JCTC 2022**, and **Jansen et al., JCIM 2024** (`phbuilder`), faithfully matching `https://gitlab.com/gromacs-constantph/constantph`, into an **OpenMM 8.7.0 core fork** (`spencercguo/openmm`, branch `cphmd-aho2022`, `upstream` push-disabled) plus an end-to-end Python workflow package (`omm_cph`).
 
 ## Git Repositories
-- **Outer repo** `/Users/Spencer/Documents/scratch/omm_cph` (`main`, HEAD `6268a1a`, ahead 4 commits of `origin/main`): tracks `HANDOFF.md`, `README.md`, `docs/`, `omm_cph/`, `tests/`, `scripts/`, `pyproject.toml`.
-- **OpenMM fork** `/Users/Spencer/Documents/scratch/omm_cph/openmm` (`cphmd-aho2022`, HEAD `3e35bda`, synced `0/0` with `origin/cphmd-aho2022`): `origin` $\to$ `https://github.com/spencercguo/openmm.git`, `upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`).
+- **Outer repo** `/Users/Spencer/Documents/scratch/omm_cph` (`main`, HEAD `b0fbe2c`+, synced with `origin/main`): tracks `HANDOFF.md`, `README.md`, `docs/`, `omm_cph/`, `tests/`, `scripts/`, `pyproject.toml`, `pixi.lock`.
+- **OpenMM fork** `/Users/Spencer/Documents/scratch/omm_cph/openmm` (`cphmd-aho2022`, HEAD `24810a5`, synced with `origin/cphmd-aho2022`): `origin` $\to$ `https://github.com/spencercguo/openmm.git`, `upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`).
 
 ## Roadmap — All 8 Steps Complete
 - [x] **Step 1: Set up dev environment and OpenMM fork** — OpenMM 8.7.0 built & installed in `.venv` (`Reference`, `CPU`, `OpenCL`, `Metal`); fork `spencercguo/openmm` created & configured.
@@ -46,10 +46,15 @@ Implement the scalable constant-pH molecular dynamics ($\lambda$-dynamics) workf
 | Constant-pH MD | 50 | 51 | 0.6285 | 55.0 | +8.5% |
 | Constant-pH MD | 100 | 101 | 0.6613 | 52.3 | +14.1% |
 
+## Post-Step-8 Completed Milestones
+- [x] **GPU base overhead optimization** (`openmm` `04556c7`, `main` `db3f327`): Added `isTitratable` / warp-uniform `tileHasTitratable` guards across direct-space nonbonded, PME, Ewald, exclusions, and 1-4 kernels, registered `electrostaticPotential` with `addAutoclearBuffer`, and replaced per-step full-system updates with sparse titratable-only charge/exclusion/Ewald kernels.
+- [x] **C/Fortran wrapper compatibility** (`openmm` `49d5f01`): Added `ConstantPHForce::computeDwpParameters` to `skipMethods` in `wrappers/generateWrappers.py` and verified `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` compiles and links cleanly.
+- [x] **Initial Colab CUDA run & precision fixes** (`openmm` `24810a5`, `main` `49ef21f`): Compiled `OpenMMCUDA` on Google Colab and passed **64/67** tests on first run; fixed the 2 remaining causes (native IEEE-754 `double` ops in `cph_df` under `__CUDA_ARCH__`/`USE_HIP` to avoid CUDA `--use_fast_math` precision loss, plus `h = 0.1` for single-precision quadratic PME FD in `tests/test_cphmd_core.py`).
+- [x] **Pixi build, test & Colab workflow migration** (`main` `b0fbe2c`): Migrated from `venv`/`pip`/`apt-get`/`brew` to a locked `conda-forge` Pixi workspace (`pyproject.toml`, `pixi.lock`, `scripts/build_openmm.sh`, Pixi-powered `scripts/colab_cuda_verify.sh`) and verified **84/84 passed** via `pixi run test` (`Reference`, `CPU`, `OpenCL`, `Metal`).
+
 ## Prioritized Next Workstreams
 See [../HANDOFF.md](../HANDOFF.md#5-prioritized-next-workstreams) for exact starting steps:
-1. **Verify `CUDA` on Google Colab / GCP**: Push `main` (and verify `origin/cphmd-aho2022` is up to date), then run `bash scripts/colab_cuda_verify.sh` to compile `OpenMMCUDA`, run `OMM_CPH_PLATFORMS=Reference,CPU,CUDA pytest -v tests/`, and benchmark `CUDA` $O(1)$ scaling.
-2. **Optimize GPU base overhead (Completed in `openmm` `04556c7`)**: Guarded `phiBuffer` computation and atomics with `isTitratable` / `tileHasTitratable` across direct-space nonbonded, PME, Ewald, exclusions, and 1-4 kernels, registered `electrostaticPotential` with `addAutoclearBuffer`, and switched to incremental titratable-only charge/exclusion/Ewald energy updates (cutting Metal overhead on 9,720 atoms from `+35.2–39.5%` to `+13.2–13.6%` at 1–10 sites, and `+1.8–6.9%` on 18,090 atoms).
-3. **Production CHARMM36m + TIP3P model-compound calibration**: Calibrate `ASP`, `GLU`, 3-state `HIS`, `LYS`, `TYR`, `CYS`, and `BUF` via TI + IBR in OpenMM and persist via `save_parameter_library()`.
-4. **Full protein $\text{p}K_a$ validation benchmark** (e.g., Cardiotoxin V, HEWL, or BBL) against experiment and Aho et al. (2022) / Buslaev et al. (2022).
-5. **Optional extensions**: pH-REMD driver, Amber force-field library, C/Fortran wrapper `skipMethods` support.
+1. **Final `CUDA` verification & benchmark on Google Colab / GCP**: Re-run `bash scripts/colab_cuda_verify.sh` (Pixi-powered) to confirm **67/67 passed** on `Reference,CPU,CUDA` after `24810a5` + `49ef21f` and record `CUDA` $O(1)$ scaling (`docs/benchmark_cuda.json`).
+2. **Production CHARMM36m + TIP3P model-compound calibration**: Calibrate `ASP`, `GLU`, 3-state `HIS`, `LYS`, `TYR`, `CYS`, and `BUF` via TI + IBR in OpenMM and persist via `save_parameter_library()`.
+3. **Full protein $\text{p}K_a$ validation benchmark** (e.g., Cardiotoxin V, HEWL, or BBL) against experiment and Aho et al. (2022) / Buslaev et al. (2022).
+4. **Optional extensions**: pH-REMD driver and Amber force-field parameter library (`amber14/tip3p.xml`).

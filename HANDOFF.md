@@ -16,7 +16,9 @@ We have implemented **scalable constant-pH molecular dynamics ($\lambda$-dynamic
 - **$O(1)$ scaling in titratable site count verified** on explicit TIP3P PME boxes (`scripts/benchmark_scaling.py`):
   - **Metal GPU** (9,720 atoms, 1,000 steps + 100 warmup, `docs/benchmark_metal.json`): `135.8 ns/day` (`+13.6%`) at `1` site and `136.2 ns/day` (`+13.2%`) at `10` sites, to `123.5 ns/day` (`+24.9%`) at `50` sites and `123.2 ns/day` (`+25.2%`) at `100` sites vs. fixed-charge MD (`154.2 ns/day`). On a larger 6,000-water box (18,090 atoms, 500 steps + 100 warmup), overhead is `+1.8%` (`102.5 ns/day` at `1` site) and `+6.9%` (`97.6 ns/day` at `10` sites) vs. fixed-charge MD (`104.3 ns/day`).
   - **CPU** (3,720 atoms, 200 steps + 20 warmup, `docs/benchmark_cpu.json`): `55.2 ns/day` (`+8.1%`) at `1` site to `52.3 ns/day` (`+14.1%`) at `100` sites vs. fixed-charge MD (`59.6 ns/day`).
-- **CUDA & HIP status**: Code-complete and symmetric with `OpenCL`/`Metal` in `openmm` (`3e35bda`), **not yet compiled or tested on NVIDIA/AMD hardware**.
+- **CUDA & HIP status**:
+  - **CUDA**: Compiled and tested on Google Colab NVIDIA GPU — **64/67 tests passed** on the initial run (all end-to-end explicit-solvent, multisite, charge neutrality, NVE energy conservation, and checkpoint tests passed). The 3 remaining failures were diagnosed and fixed (`openmm` `24810a5`: native `double` arithmetic in `cph_df` under `__CUDA_ARCH__`/`USE_HIP` to avoid `--use_fast_math` precision loss; `main` `49ef21f`: `h = 0.1` for single-precision quadratic PME FD). Awaiting final re-run via the Pixi-powered `scripts/colab_cuda_verify.sh` to confirm **67/67 passed** and record `CUDA` $O(1)$ scaling.
+  - **HIP**: Implemented symmetrically in `platforms/common/` and `platforms/hip/` (`3e35bda`, `04556c7`, `24810a5`), not yet compiled or tested on AMD hardware.
 
 ---
 
@@ -24,17 +26,20 @@ We have implemented **scalable constant-pH molecular dynamics ($\lambda$-dynamic
 
 | Repo | Path | Branch | Tracking / Remotes | Current HEAD |
 | :--- | :--- | :--- | :--- | :--- |
-| **Outer workspace** | `/Users/Spencer/Documents/scratch/omm_cph` | `main` | Ahead of `origin/main` | `dada1a9`+ |
-| **OpenMM 8.7.0 fork** | `/Users/Spencer/Documents/scratch/omm_cph/openmm` | `cphmd-aho2022` | `origin` $\to$ `https://github.com/spencercguo/openmm.git` (ahead 1 commit: `04556c7`)<br>`upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`) | `04556c7` |
+| **Outer workspace** | `/Users/Spencer/Documents/scratch/omm_cph` | `main` | `origin` $\to$ `https://github.com/spencercguo/openmm-constantph.git` (synced with `origin/main`) | `b0fbe2c`+ |
+| **OpenMM 8.7.0 fork** | `/Users/Spencer/Documents/scratch/omm_cph/openmm` | `cphmd-aho2022` | `origin` $\to$ `https://github.com/spencercguo/openmm.git` (synced with `origin/cphmd-aho2022`)<br>`upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`) | `24810a5` |
 
 Key recent commits:
 - **Outer `main`**:
+  - `b0fbe2c`: Migrate build, test, and Colab verification workflow to Pixi (`pyproject.toml`, `pixi.lock`, `scripts/build_openmm.sh`, Pixi-powered `scripts/colab_cuda_verify.sh`, and updated docs; 84/84 verified via `pixi run test`)
+  - `49ef21f`: Increase single-precision quadratic FD step `h` from `2e-2` to `1e-1` in PME `dvdlElec` test (`tests/test_cphmd_core.py`)
+  - `b8f1599`: Harden Colab CUDA verification script
+  - `db3f327`: Record GPU base overhead optimizations and updated Metal scaling benchmarks
+  - `dada1a9`: Add `HANDOFF.md`, `README.md`, and `docs/00_USER_GUIDE.md`
   - `6268a1a`: Sync `CustomNonbondedForce` exclusions, verify 84/84 tests across `Reference`/`CPU`/`OpenCL`/`Metal`, and record $O(1)$ scaling benchmarks
-  - `29e5abd`: Tune single-precision finite-difference steps/tolerances across `CPU`, `OpenCL`, and `Metal` (54/54 passing)
-  - `09d69ab`: Add end-to-end workflow tests, $O(1)$ scaling benchmark, and Colab CUDA verification script
-  - `07f711f`: Verify `Reference` platform (15/15 tests passing) and update progress
-  - `648f15d`: Add `omm_cph` Python workflow package and unit tests
 - **OpenMM `cphmd-aho2022`**:
+  - `24810a5`: Use native IEEE-754 `double` arithmetic inside `cph_df` under `__CUDA_ARCH__`/`USE_HIP` to avoid CUDA `--use_fast_math` precision loss while keeping `float2` buffer layout
+  - `49d5f01`: Skip `ConstantPHForce::computeDwpParameters` in C/Fortran wrapper generator (`wrappers/generateWrappers.py`), fixing `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON`
   - `04556c7`: Optimize GPU `ConstantPHForce` overhead (`isTitratable` / warp-uniform `tileHasTitratable` guards across direct-space nonbonded, PME, Ewald, exclusions, and 1-4 kernels; `addAutoclearBuffer` for `electrostaticPotential`; incremental titratable-only charge/exclusion/Ewald energy updates)
   - `3e35bda`: Add `CPU`, `cpupme`, and `Common` GPU (`OpenCL`, `Metal`, `CUDA`, `HIP`) `ConstantPHForce` kernels
   - `89e5dfd`: Add `ConstantPHForce` core API, math, serialization, SWIG bindings, and `Reference` platform
@@ -100,18 +105,18 @@ pixi run benchmark -- --n-waters 3000 --steps 1000 --warmup-steps 100 \
 2. **Multisite $V^{\text{MM}}$ uses Euler's homogeneous ray line integral** (`ConstantPHMath.cpp:742-765`, symmetric on GPU in `constantPH.cc`):
    Assigned once to `stateIndexInSite == 0` so mixed cross-terms across coupled coordinates are never double-counted.
 3. **Portable double-float `cph_df` in GPU shaders** (`openmm/platforms/common/src/kernels/constantPH.cc`):
-   Uses `typedef double cph_df` only when `USE_DOUBLE_PRECISION` is defined, and `typedef float2 cph_df` (double-float arithmetic, **zero raw `double`**) otherwise, because Apple Silicon Metal shaders do not support `double`.
+   Three branches: native `typedef double cph_df` when `USE_DOUBLE_PRECISION` is defined; `typedef float2 cph_df` with native IEEE-754 `double` ops (`df_to_double`/`df_from_double`) under `#elif defined(__CUDA_ARCH__) || defined(USE_HIP)` (`24810a5`, immune to CUDA `--use_fast_math`); and pure-`float` Dekker/Knuth `float2` (**zero raw `double`**) otherwise for Apple Silicon Metal / single-precision OpenCL.
 4. **Nested `#ifdef` in `pme.cc` `gridInterpolateForce` parameter list** (`openmm/platforms/common/src/kernels/pme.cc:263-267`):
    Uses nested `#ifdef COMPUTE_ELECTROSTATIC_POTENTIAL` / `#ifndef USE_LJPME` instead of `#if defined(...) && !defined(...)` inside the `KERNEL void gridInterpolateForce(...)` signature because `MetalContext::rewriteKernelArgs` (`MetalContext.cpp:344-345`) uses regex `KERNEL void[\s\S]*?\(([\s\S]*?)\)` and truncates at the first `)`.
 5. **SWIG `NO_OUTPUT_ARGS` & C/Fortran wrapper note**:
    - `openmm/wrappers/python/src/swig_doxygen/swigInputBuilder.py:675` was fixed to use the 3-tuple `(shortClassName, methName, pName)` when checking `NO_OUTPUT_ARGS`.
-   - `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` is supported: `'static std::vector<double> OpenMM::ConstantPHForce::computeDwpParameters'` is registered in `skipMethods` in `openmm/wrappers/generateWrappers.py` (line 103).
+   - `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` is supported (`49d5f01`): `'static std::vector<double> OpenMM::ConstantPHForce::computeDwpParameters'` is registered in `skipMethods` in `openmm/wrappers/generateWrappers.py` (line 103).
 6. **`useCpuPme` disabled when `ConstantPHForce` is active** (`openmm/platforms/common/src/CommonCalcNonbondedForce.cpp:516`):
    `if (useCpuPme && !doLJPME && usePosqCharges && !hasConstantPH)` prevents `CommonCalcNonbondedForceKernel` from routing PME reciprocal space to `cpupme`, keeping PME $\phi_i$ gather on-device inside `pme.cc`.
 7. **`CustomNonbondedForce` exclusion synchronization** (`omm_cph/builder.py:833-848`):
    `ConstantPHBuilder.build_constant_ph_force()` copies all `NonbondedForce` exceptions as exclusions into every `CustomNonbondedForce` in the `System` (required by OpenMM `CPU`/`OpenCL`/`Metal`/`CUDA` kernels). Note that `charmm36/water.xml` puts water LJ into a `CustomNonbondedForce`, whereas `amber14/tip3p.xml` puts it in `NonbondedForce`.
-8. **`CUDA` and `HIP` are implemented but hardware-untested**:
-   Kernels (`nonbonded.cu`, `nonbonded.hip`, `Cuda*`, `Hip*`) mirror `OpenCL`/`Metal` (`3e35bda`), awaiting compilation and test execution on NVIDIA/AMD GPUs.
+8. **`CUDA` near-verified; `HIP` hardware-untested**:
+   CUDA compiled and passed 64/67 on Colab; the 3 failures were fixed in `24810a5` and `49ef21f` (ready for final 67/67 re-run + CUDA scaling benchmark). HIP (`nonbonded.hip`, `Hip*`) mirrors CUDA/OpenCL/Metal and awaits AMD hardware testing.
 9. **Uncalibrated placeholder coefficients in `omm_cph/parameters.py`**:
    `ASP` and `GLU` carry GROMACS test coefficients (`calibrated=False`); `HIS`, `LYS`, `TYR`, `CYS`, and `BUF` carry `[0.0]` placeholder coefficients (`calibrated=False`) awaiting production OpenMM CHARMM36m + TIP3P calibration.
 
@@ -119,9 +124,9 @@ pixi run benchmark -- --n-waters 3000 --steps 1000 --warmup-steps 100 \
 
 ## 5. Prioritized Next Workstreams
 
-1. **Workstream 1 — Verify `CUDA` on Google Colab / GCP**:
-   - Push outer `main` (`git -C /Users/Spencer/Documents/scratch/omm_cph push origin main`) and ensure `openmm` `cphmd-aho2022` is pushed (`git -C /Users/Spencer/Documents/scratch/omm_cph/openmm push -u origin cphmd-aho2022`; currently `0/0` synced with `origin/cphmd-aho2022`).
-   - Run `bash scripts/colab_cuda_verify.sh` on a CUDA GPU instance to build `OpenMMCUDA`, run `OMM_CPH_PLATFORMS=Reference,CPU,CUDA pytest -v tests/`, run native `ctest -R "CudaNonbonded|CudaPme"`, and measure `CUDA` $O(1)$ scaling. Fix any `nvcc`/NVRTC warnings or issues.
+1. **Workstream 1 — Final `CUDA` Verification & Benchmark on Google Colab / GCP**:
+   - Both `origin/main` and `origin/cphmd-aho2022` include the Pixi build workflow (`b0fbe2c`), CUDA `cph_df` `--use_fast_math` fix (`24810a5`), and PME FD step fix (`49ef21f`).
+   - Run `bash <(curl -fsSL https://raw.githubusercontent.com/spencercguo/openmm-constantph/main/scripts/colab_cuda_verify.sh)` (or `bash scripts/colab_cuda_verify.sh`) on a Colab/GCP CUDA GPU instance to confirm **67/67 passed** via `OMM_CPH_PLATFORMS=Reference,CPU,CUDA pixi run test`, optionally run `BUILD_TESTING=ON pixi run configure && pixi run build-openmm && pixi run ctest --test-dir openmm/build -R "CudaNonbonded|CudaPme"`, and record `CUDA` $O(1)$ scaling (`cuda_scaling_benchmark.json` $\to$ `docs/benchmark_cuda.json`).
 2. **Workstream 2 — Optimize GPU base overhead (Completed in `04556c7`)**:
    - Guarded `phiBuffer` computation and `ATOMIC_ADD`s with `isTitratable` and warp-uniform `tileHasTitratable` across `nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}`, `coulombLennardJones.cc`, `pme.cc`, `pmeExclusions.cc`, and `ewald.cc`.
    - Registered `electrostaticPotential` with `addAutoclearBuffer` and replaced per-step full-system `computeParamsKernel`/`computeExclusionParamsKernel` with sparse titratable-only charge, exclusion, 1-4, and Ewald energy updates (`scatterTitratableCharges`, `updateTitratableExclusions`, `addConstantPHEwaldEnergy`, titratable-only `addSelfAndPlasmaPotentials`).
@@ -132,7 +137,7 @@ pixi run benchmark -- --n-waters 3000 --steps 1000 --warmup-steps 100 \
 4. **Workstream 4 — Full Protein $\text{p}K_a$ Validation Benchmark**:
    - Benchmark a multi-residue test protein (e.g., Cardiotoxin V, HEWL, or BBL) against experimental $\text{p}K_a$ values and Aho et al. (2022) / Buslaev et al. (2022).
 5. **Workstream 5 — Optional Extensions**:
-   - pH-REMD replica-exchange driver, Amber force-field parameter library (`amber14/tip3p.xml`), and `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` compatibility (`generateWrappers.py`).
+   - pH-REMD replica-exchange driver and Amber force-field parameter library (`amber14/tip3p.xml`). *(Note: `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` compatibility was already completed in `49d5f01`.)*
 
 ---
 
@@ -140,6 +145,7 @@ pixi run benchmark -- --n-waters 3000 --steps 1000 --warmup-steps 100 \
 
 - **Documentation under `docs/`**:
   - [docs/README.md](docs/README.md) — Index & verified status summary
+  - [docs/00_USER_GUIDE.md](docs/00_USER_GUIDE.md) — End-user Pixi installation, worked Python examples, and troubleshooting
   - [docs/PROGRESS.md](docs/PROGRESS.md) — Milestone tracker & benchmark tables
   - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — Concise C++ API & file inventory
   - [docs/01_THEORY_AND_GROMACS_EQUATIONS.md](docs/01_THEORY_AND_GROMACS_EQUATIONS.md) — Exact equations & GROMACS audit
