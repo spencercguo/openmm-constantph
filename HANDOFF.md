@@ -26,17 +26,17 @@ We have implemented **scalable constant-pH molecular dynamics ($\lambda$-dynamic
 
 | Repo | Path | Branch | Tracking / Remotes | Current HEAD |
 | :--- | :--- | :--- | :--- | :--- |
-| **Outer workspace** | `/Users/Spencer/Documents/scratch/omm_cph` | `main` | `origin` $\to$ `https://github.com/spencercguo/openmm-constantph.git` (synced with `origin/main`) | `b0fbe2c`+ |
+| **Outer workspace** | `/Users/Spencer/Documents/scratch/omm_cph` | `main` | `origin` $\to$ `https://github.com/spencercguo/openmm-constantph.git` (3 commits ahead of `origin/main` `d5a1b4b` — push when ready) | `b0e3adb`+ |
 | **OpenMM 8.7.0 fork** | `/Users/Spencer/Documents/scratch/omm_cph/openmm` | `cphmd-aho2022` | `origin` $\to$ `https://github.com/spencercguo/openmm.git` (synced with `origin/cphmd-aho2022`)<br>`upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`) | `24810a5` |
 
 Key recent commits:
 - **Outer `main`**:
-  - `b0fbe2c`: Migrate build, test, and Colab verification workflow to Pixi (`pyproject.toml`, `pixi.lock`, `scripts/build_openmm.sh`, Pixi-powered `scripts/colab_cuda_verify.sh`, and updated docs; 84/84 verified via `pixi run test`)
+  - `b0e3adb`: Complete CHARMM36m + TIP3P Metal calibration & validation (`CYS` −0.08, 3-state `HIS` −0.09 with `71.6%` `HSE`, `TYR` −0.12, `LYS` −0.16, `ASP` −0.20, `GLU` −0.40 pH units; `HIS.default_barrier=2.5` kJ/mol) and add Workstream 5 (`CUDA` speedup & `NVIDIA/cuPotential`)
+  - `367db96`: Add CHARMM36m calibration pipeline & calibrated library (`omm_cph/models.py`, `omm_cph/data/charmm36m_tip3p_calibrated.json`, `scripts/calibrate_charmm36m.py`, `scripts/colab_calibrate_charmm36m.sh`), exact Metropolis pH-REMD (`omm_cph/remd.py`), Amber ff14SB library (`default_amber14sb_library()`), and protein $\text{p}K_a$ benchmark driver (`scripts/benchmark_protein_pka.py`); **92/92 tests passing**
+  - `ad69c76`: Record verified Colab `CUDA` test results (**67/67 passed**) and $O(1)$ scaling benchmark (`docs/benchmark_cuda.json`)
+  - `b0fbe2c`: Migrate build, test, and Colab verification workflow to Pixi (`pyproject.toml`, `pixi.lock`, `scripts/build_openmm.sh`, Pixi-powered `scripts/colab_cuda_verify.sh`)
   - `49ef21f`: Increase single-precision quadratic FD step `h` from `2e-2` to `1e-1` in PME `dvdlElec` test (`tests/test_cphmd_core.py`)
-  - `b8f1599`: Harden Colab CUDA verification script
   - `db3f327`: Record GPU base overhead optimizations and updated Metal scaling benchmarks
-  - `dada1a9`: Add `HANDOFF.md`, `README.md`, and `docs/00_USER_GUIDE.md`
-  - `6268a1a`: Sync `CustomNonbondedForce` exclusions, verify 84/84 tests across `Reference`/`CPU`/`OpenCL`/`Metal`, and record $O(1)$ scaling benchmarks
 - **OpenMM `cphmd-aho2022`**:
   - `24810a5`: Use native IEEE-754 `double` arithmetic inside `cph_df` under `__CUDA_ARCH__`/`USE_HIP` to avoid CUDA `--use_fast_math` precision loss while keeping `float2` buffer layout
   - `49d5f01`: Skip `ConstantPHForce::computeDwpParameters` in C/Fortran wrapper generator (`wrappers/generateWrappers.py`), fixing `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON`
@@ -78,10 +78,10 @@ BUILD_OPENCL=ON BUILD_TESTING=ON BUILD_C_FORTRAN_WRAPPERS=ON BUILD_JOBS=8 pixi r
 # Print active OpenMM path and registered platforms
 pixi run verify-platforms
 
-# Fast pure-Python workflow unit tests (14/14)
+# Fast pure-Python workflow unit tests (18/18)
 pixi run test-unit
 
-# Full 84/84 test suite (run outside macOS sandbox for OpenCL/Metal!)
+# Full 92/92 test suite (run outside macOS sandbox for OpenCL/Metal!)
 # OMM_CPH_PLATFORMS defaults to Reference,CPU,OpenCL,Metal on osx-arm64 (Reference,CPU,CUDA on linux-64)
 pixi run test
 
@@ -91,6 +91,10 @@ OMM_CPH_PLATFORMS=Reference,CPU pixi run --frozen test
 # Scaling benchmark (defaults to Metal on osx-arm64, CUDA on linux-64; pass flags after --)
 pixi run benchmark -- --n-waters 3000 --steps 1000 --warmup-steps 100 \
   --site-counts 1 10 50 100 --json-out docs/benchmark_metal.json
+
+# Model-compound calibration / validation & protein pKa benchmark
+pixi run calibrate -- --platform Metal --validate-only --input-lib omm_cph/data/charmm36m_tip3p_calibrated.json
+pixi run benchmark-protein -- --benchmark cardiotoxinv --platform CUDA --mode remd
 ```
 
 ### CUDA Kernel Precision Fix (`constantPH.cc`)
@@ -120,6 +124,9 @@ pixi run benchmark -- --n-waters 3000 --steps 1000 --warmup-steps 100 \
 9. **Built-in vs. calibrated parameter libraries (`omm_cph/parameters.py`, `omm_cph/data/`)**:
    - `calibrated_charmm36m_library()` loads `omm_cph/data/charmm36m_tip3p_calibrated.json` containing Metal-calibrated CHARMM36m + TIP3P `dvdl_coefficients` (`calibrated=True`) for `BUF`, `ASP`, `GLU`, 3-state `HIS` (`HSD=6.92`, `HSE=6.53`, `default_barrier=2.5` kJ/mol per coord = `5.0` kJ/mol effective edge barrier), `LYS`, `TYR`, and `CYS` (diagnostics in `docs/calibration_charmm36m_report.json`). Metal validation (`200–240 ps/pH`, `barrier = 5.0 kJ/mol`, unweighted HH) recovers `CYS` (`8.47` vs `8.55`, `-0.08`), 3-state `HIS` (`6.29` vs `6.38`, `-0.09`; `71.6%` `HSE` vs `71.1%` theoretical), `TYR` (`9.68` vs `9.80`, `-0.12`), `LYS` (`10.25` vs `10.40`, `-0.16`), `ASP` (`S(3.65)=0.493`, fit `3.45` vs `3.65`, `-0.20`), and `GLU` (`3.85` vs `4.25`, `-0.40`); run `scripts/colab_calibrate_charmm36m.sh` on CUDA for multi-ns $\pm 0.1$ pH unit polishing across all residues.
    - `default_charmm36m_library()` and `default_amber14sb_library()` (`coulomb14_scale = 1/1.2`) ship with uncalibrated placeholders (`calibrated=False`).
+10. **Multisite `HIS` barrier & titration-fit invariants**:
+   - In 3-state `HIS`, crossing an edge `(1, 0, 0) -> (0, 0, 1)` traverses two coupled coordinates simultaneously, doubling the per-coordinate barrier; use `default_barrier = 2.5` kJ/mol per coordinate (`5.0` kJ/mol effective edge barrier) rather than `5.0` kJ/mol.
+   - Use unweighted Henderson–Hasselbalch fits (`stderrs=None`) during short-window titration validation so zero-transition endpoints (`S = 0.0` or `1.0` with collapsed `stderr = 0`) do not dominate `1/stderr^2` weights.
 
 ---
 
