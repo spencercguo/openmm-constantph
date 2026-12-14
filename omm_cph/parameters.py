@@ -381,7 +381,7 @@ def default_charmm36m_library() -> ParameterLibrary:
             ),
         ],
         residue_names=["HIS", "HSP", "HSD", "HSE", "HIP", "HID", "HIE"],
-        default_barrier=5.0,
+        default_barrier=2.5,
         calibrated=False,
     )
 

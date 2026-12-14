@@ -635,8 +635,9 @@ def validate_model_compound(
         ref_pka_macro = float(res_type.states[0].reference_pka)
         ph_values = [round(ref_pka_macro + d, 2) for d in (-1.0, 0.0, 1.0)]
 
+    eff_barrier = barrier_kj / 2.0 if is_his else barrier_kj
     print(
-        f"\n=== Validating {res_type.name} (ref_pKa={ref_pka_macro:.2f}, pH={ph_values}, barrier={barrier_kj} kJ/mol) ===",
+        f"\n=== Validating {res_type.name} (ref_pKa={ref_pka_macro:.2f}, pH={ph_values}, barrier={eff_barrier} kJ/mol) ===",
         flush=True,
     )
 
@@ -660,7 +661,7 @@ def validate_model_compound(
         calibration_mode=False,
     )
     solute_res = next(mod.topology.residues())
-    builder.register_site_from_residue(mod.topology, solute_res, type_name=res_type.name, barrier=barrier_kj)
+    builder.register_site_from_residue(mod.topology, solute_res, type_name=res_type.name, barrier=eff_barrier)
     builder.lower_carboxyl_dihedral_barriers(system, mod.topology, target_barrier_kj=carboxyl_barrier_kj)
     builder.add_buffer_particles(
         mod, mod.positions, system, nb, n_buffers=n_buffers, use_buslaev_water_lj=True
@@ -724,7 +725,7 @@ def validate_model_compound(
                 flush=True,
             )
 
-    fit = fit_titration_curve(ph_values, deprot_fracs, stderrs=deprot_errs, fix_hill_n=True)
+    fit = fit_titration_curve(ph_values, deprot_fracs, stderrs=None, fix_hill_n=True)
     pka_err = float(fit.pka - ref_pka_macro)
     elapsed = time.perf_counter() - t0
     print(
@@ -924,6 +925,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 carboxyl_barrier_kj=args.carboxyl_barrier_kj,
                 cap=args.cap,
             )
+            args.report_json.parent.mkdir(parents=True, exist_ok=True)
+            args.report_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
     save_parameter_library(lib, args.output_lib)
     args.report_json.parent.mkdir(parents=True, exist_ok=True)
