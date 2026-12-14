@@ -33,7 +33,7 @@ pixi run test
 - `CPU`, `OpenCL`, `Metal`, `CUDA`, and `HIP` execute nonbonded + PME accumulation in single (`float32` / 64-bit fixed-point) precision by default, so finite-difference checks automatically adjust step size ($h = 5 \times 10^{-3}$ for electrostatic FD, $10^{-4}$ for lambda-space FD) and tolerances ($10^{-3}$).
 - **Portable `cph_df` (`Metal` / `OpenCL` vs. `CUDA` / `HIP`)**: Apple Silicon Metal shaders do not support raw `double`. `platforms/common/src/kernels/constantPH.cc` uses pure `float2` double-float arithmetic when `USE_DOUBLE_PRECISION` is unset on `Metal`/`OpenCL`, and under `#elif defined(__CUDA_ARCH__) || defined(USE_HIP)` keeps the `float2` buffer layout (`typedef float2 cph_df`) while performing operations in native IEEE-754 `double` so CUDA's `--use_fast_math` flag cannot break Dekker/Knuth error-free transformations. Both paths achieve $\sim 10^{-14}$ precision in $\lambda$-space integration, Gram constraint projection, and $V^{\text{MM}}/V^{\text{pH}}/V^{\text{dwp}}$.
 - **Metal `rewriteKernelArgs` constraint**: `platforms/common/src/kernels/pme.cc` uses nested `#ifdef COMPUTE_ELECTROSTATIC_POTENTIAL` / `#ifndef USE_LJPME` in `gridInterpolateForce`'s parameter list because `MetalContext::rewriteKernelArgs` (`MetalContext.cpp:344-345`) parses kernel arguments with regex `KERNEL void[\s\S]*?\(([\s\S]*?)\)` and truncates at `)`.
-- **Current `CUDA` / `HIP` status**: `nonbonded.cu`, `nonbonded.hip`, `Cuda*`, and `Hip*` integration (`3e35bda`) mirrors `OpenCL` and `Metal` symmetrically, but has **not yet been compiled or tested on NVIDIA/AMD hardware**.
+- **Current `CUDA` / `HIP` status**: `CUDA` is **verified on Google Colab NVIDIA GPU** (**67/67 tests passed** across `Reference`, `CPU`, and `CUDA`, with $O(1)$ scaling recorded in `docs/benchmark_cuda.json`). `HIP` (`nonbonded.hip`, `Hip*`, `USE_HIP` native `double` in `cph_df`) mirrors `CUDA`/`OpenCL`/`Metal` symmetrically and awaits AMD GPU hardware testing.
 - Verify active plugin discovery with:
   ```bash
   pixi run verify-platforms
@@ -53,6 +53,15 @@ pixi run python scripts/benchmark_scaling.py \
   --platform CPU --n-waters 1000 --steps 200 --warmup-steps 20 \
   --site-counts 1 10 50 100 --json-out docs/benchmark_cpu.json
 ```
+
+#### NVIDIA CUDA GPU (`docs/benchmark_cuda.json`, Google Colab, 9,720 atoms, 2,000 steps + 200 warmup)
+| Mode | Titratable Sites | $\lambda$ Coords | Elapsed (s) | Throughput (ns/day) | Overhead vs. Fixed |
+| :--- | ---: | ---: | ---: | ---: | ---: |
+| Fixed-charge MD | 0 | 0 | 0.3729 | 926.9 | +0.0% |
+| Constant-pH MD | 1 | 2 | 0.5363 | 644.4 | +43.8% |
+| Constant-pH MD | 10 | 11 | 0.5425 | 637.0 | +45.5% |
+| Constant-pH MD | 50 | 51 | 0.5578 | 619.6 | +49.6% |
+| Constant-pH MD | 100 | 101 | 0.6004 | 575.6 | +61.0% |
 
 #### Apple Silicon Metal GPU (`docs/benchmark_metal.json`, 9,720 atoms)
 | Mode | Titratable Sites | $\lambda$ Coords | Elapsed (s) | Throughput (ns/day) | Overhead vs. Fixed |

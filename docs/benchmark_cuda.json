@@ -1,0 +1,56 @@
+{
+  "platform": "CUDA",
+  "n_waters": 3000,
+  "steps": 2000,
+  "warmup_steps": 200,
+  "dt_ps": 0.002,
+  "cutoff_nm": 0.9,
+  "n_buffers": 20,
+  "results": [
+    {
+      "mode": "Fixed-charge MD",
+      "n_sites": 0,
+      "n_lambda_coords": 0,
+      "total_atoms": 9720,
+      "elapsed_s": 0.3729,
+      "ns_per_day": 926.882,
+      "overhead_pct": 0.0
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 1,
+      "n_lambda_coords": 2,
+      "total_atoms": 9720,
+      "elapsed_s": 0.5363,
+      "ns_per_day": 644.409,
+      "overhead_pct": 43.83
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 10,
+      "n_lambda_coords": 11,
+      "total_atoms": 9720,
+      "elapsed_s": 0.5425,
+      "ns_per_day": 637.049,
+      "overhead_pct": 45.5
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 50,
+      "n_lambda_coords": 51,
+      "total_atoms": 9720,
+      "elapsed_s": 0.5578,
+      "ns_per_day": 619.594,
+      "overhead_pct": 49.6
+    },
+    {
+      "mode": "Constant-pH MD",
+      "n_sites": 100,
+      "n_lambda_coords": 101,
+      "total_atoms": 9720,
+      "elapsed_s": 0.6004,
+      "ns_per_day": 575.63,
+      "overhead_pct": 61.02
+    }
+  ]
+}
