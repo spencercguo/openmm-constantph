@@ -25,6 +25,7 @@ from omm_cph import (
     ConstantPHBuilder,
     ConstantPHSimulation,
     LambdaReporter,
+    PHReplicaExchange,
     ParameterLibrary,
     TitratableResidueType,
     TitratableStateSpec,
@@ -733,3 +734,72 @@ def test_ph_titration_series_and_pka_fit(platform_name: str, tmp_path: Path):
     fit = fit_titration_curve(ph_values, deprot_fracs, stderrs=stderrs, fix_hill_n=True)
     assert fit.pka == pytest.approx(4.5, abs=0.3)
     assert fit.r_squared > 0.95
+
+
+@pytest.mark.parametrize("platform_name", PLATFORMS)
+def test_ph_replica_exchange_end_to_end(platform_name: str, tmp_path: Path):
+    """Run PHReplicaExchange across [3.5, 4.5, 5.5] on real OpenMM contexts and recover pKa ~ 4.5."""
+    ph_values = [3.5, 4.5, 5.5]
+    replicas: List[ConstantPHSimulation] = []
+
+    for idx, ph in enumerate(ph_values):
+        system = openmm.System()
+        system.addParticle(12.011)
+        system.addParticle(12.011)
+
+        nb = openmm.NonbondedForce()
+        nb.setNonbondedMethod(openmm.NonbondedForce.NoCutoff)
+        nb.addParticle(0.0, 0.3, 0.0)
+        nb.addParticle(0.0, 0.3, 0.0)
+        system.addForce(nb)
+
+        top = app.Topology()
+        chain = top.addChain("A")
+        res = top.addResidue("IDE", chain)
+        top.addAtom("A1", app.Element.getBySymbol("C"), res)
+        res2 = top.addResidue("DUM", chain)
+        top.addAtom("D1", app.Element.getBySymbol("C"), res2)
+
+        cph = openmm.ConstantPHForce()
+        cph.setPH(ph)
+        cph.setTemperature(300.0)
+        cph.setLambdaMass(2.0)
+        cph.setThermostatTau(0.2)
+        cph.setUseChargeConstraints(False)
+        cph.setUseMultiStateConstraints(False)
+        cph.setRandomNumberSeed(3000 + idx)
+
+        gtype = cph.addGroupType("IDE", 1, [0.0])
+        cph.setGroupTypeStateParameters(gtype, 0, [0.0], 4.5, [0.0])
+        cph.addSite(gtype, [0], [0.5], barrier=1.0, chargeConstraintGroup=0)
+        system.addForce(cph)
+
+        integrator = openmm.LangevinMiddleIntegrator(300.0, 1.0, 0.002)
+        integrator.setRandomNumberSeed(3000 + idx)
+        positions = [openmm.Vec3(0.0, 0.0, 0.0), openmm.Vec3(1.0, 0.0, 0.0)] * unit.nanometer
+
+        sim = ConstantPHSimulation(
+            top,
+            system,
+            integrator,
+            cph,
+            platform=_make_platform(platform_name),
+            positions=positions,
+        )
+        sim.context.setVelocitiesToTemperature(300.0, 3000 + idx)
+        replicas.append(sim)
+
+    remd = PHReplicaExchange(replicas=replicas, pH_values=ph_values, temperature=300.0, seed=99)
+    res = remd.run(n_cycles=400, steps_per_cycle=50, equilibration_cycles=40, output_dir=tmp_path)
+
+    assert np.all(res.acceptance_rates > 0.1)
+    deprot_fracs = []
+    stderrs = []
+    for ph in ph_values:
+        pr = compute_protonation_fraction(res.trajectories_by_ph[ph][:, 0], n_blocks=5)
+        deprot_fracs.append(pr.deprot_fraction)
+        stderrs.append(max(pr.deprot_stderr, 0.01))
+
+    assert deprot_fracs[0] < deprot_fracs[1] < deprot_fracs[2]
+    fit = fit_titration_curve(ph_values, deprot_fracs, stderrs=stderrs, fix_hill_n=True)
+    assert fit.pka == pytest.approx(4.5, abs=0.35)

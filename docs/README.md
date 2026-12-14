@@ -8,14 +8,14 @@ Native core-fork implementation of **scalable constant-pH molecular dynamics ($\
 
 ## Status Summary (Steps 1–8 Complete)
 
-- **Test Suite** (`pixi run test`): **84/84 tests passing** across `Reference`, `CPU`, `OpenCL`, and `Metal`:
-  - `tests/test_cphmd_core.py`: **54/54** passed (`Reference`, `CPU`, `OpenCL`, `Metal`)
-  - `tests/test_end_to_end_workflow.py`: **16/16** passed (`Reference`, `CPU`, `OpenCL`, `Metal`)
-  - `tests/test_workflow_units.py`: **14/14** passed
+- **Test Suite** (`pixi run test`):
+  - **Apple Silicon macOS (`Reference`, `CPU`, `OpenCL`, `Metal`)**: **92/92 tests passing** (`54` core + `20` end-to-end + `18` unit tests)
+  - **Google Colab NVIDIA GPU (`Reference`, `CPU`, `CUDA`)**: **67/67 tests passing** (`41` core + `12` end-to-end + `14` unit tests)
 - **$O(1)$ Scaling Benchmarks** (`pixi run benchmark` / `scripts/benchmark_scaling.py`):
+  - **NVIDIA CUDA** (`docs/benchmark_cuda.json`, 9,720 atoms, 2,000 steps): `926.9 ns/day` fixed-charge MD vs. `644.4 ns/day` (`1` site, `+43.8%`) to `575.6 ns/day` (`100` sites, `+61.0%`).
   - **Apple Silicon Metal** (`docs/benchmark_metal.json`, 9,720 atoms, 1,000 steps): `154.2 ns/day` fixed-charge MD vs. `135.8 ns/day` (`1` site, `+13.6%`) to `123.2 ns/day` (`100` sites, `+25.2%`), and `+1.8%` / `+6.9%` (`1` / `10` sites) on 18,090 atoms.
   - **Apple Silicon CPU** (`docs/benchmark_cpu.json`, 3,720 atoms, 200 steps): `59.6 ns/day` fixed-charge MD vs. `55.2 ns/day` (`1` site) to `52.3 ns/day` (`100` sites).
-- **CUDA / HIP**: `CUDA` compiled on Google Colab and passed **64/67** on first run; both remaining precision/FD issues were fixed (`openmm` `24810a5`, `main` `49ef21f`) and are ready for final 67/67 verification + scaling benchmark via the Pixi-powered `scripts/colab_cuda_verify.sh`. `HIP` is code-complete and awaits AMD hardware testing.
+- **HIP**: Implemented symmetrically in `platforms/{common,hip}` and awaits AMD GPU hardware testing.
 
 ---
 

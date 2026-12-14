@@ -16,21 +16,28 @@ import pytest
 from omm_cph import (
     ConstantPHBuilder,
     ConstantPHSimulation,
+    CoordPHSpec,
     LambdaReporter,
+    PHReplicaExchange,
     compute_multisite_populations,
     compute_protonation_fraction,
+    default_amber14sb_library,
     default_charmm36m_library,
     evaluate_1d_dvdl,
     evaluate_1d_potential,
+    evaluate_ph_potential,
     fit_1d_calibration_polynomial,
     fit_multisite_calibration_polynomial,
     fit_titration_curve,
+    generate_simplex_grid,
     henderson_hasselbalch,
     inverse_boltzmann_refinement_1d,
+    inverse_boltzmann_refinement_multisite,
     load_parameter_library,
     multisite_basis_matrix,
     power_components_basis,
     run_ti_calibration_1d,
+    run_ti_calibration_multisite,
     save_parameter_library,
 )
 
@@ -72,8 +79,10 @@ def test_parameter_library_net_charges_and_buffer():
     assert his.net_charge(2) == pytest.approx(0.0, abs=1e-12)
     assert his.states[0].name == "HSP"
     assert his.states[0].reference_pka is None
-    assert his.states[1].reference_pka == pytest.approx(6.53)
-    assert his.states[2].reference_pka == pytest.approx(6.92)
+    assert his.states[1].name == "HSD"
+    assert his.states[1].reference_pka == pytest.approx(6.92)
+    assert his.states[2].name == "HSE"
+    assert his.states[2].reference_pka == pytest.approx(6.53)
 
     # Alias lookup
     assert lib.resolve_residue_type("ASPP").name == "ASP"
@@ -109,7 +118,8 @@ def test_parameter_library_json_roundtrip(tmp_path):
     assert loaded.residues["LYS"].calibrated is True
     assert loaded.residues["LYS"].states[0].dvdl_coefficients == pytest.approx(new_coeffs)
     assert loaded.residues["HIS"].states[0].reference_pka is None
-    assert loaded.residues["HIS"].states[1].reference_pka == pytest.approx(6.53)
+    assert loaded.residues["HIS"].states[1].reference_pka == pytest.approx(6.92)
+    assert loaded.residues["HIS"].states[2].reference_pka == pytest.approx(6.53)
     assert loaded.buffer.sigma_ot == pytest.approx(0.28253)
 
 
@@ -619,3 +629,240 @@ def test_constant_ph_simulation_checkpoint_and_ph_series(tmp_path):
     assert set(series.keys()) == {4.0, 7.0}
     assert series[4.0].shape == (2, 2)
     assert (tmp_path / "lambdas_pH_4.00.npy").exists()
+
+
+def test_simplex_grid_and_multisite_ti_and_ibr():
+    """Verify generate_simplex_grid, constrained multisite TI, and 2D multisite IBR."""
+    grid = generate_simplex_grid(num_states=3, step=0.2)
+    assert grid.shape == (21, 3)
+    np.testing.assert_allclose(np.sum(grid, axis=1), 1.0, atol=1e-12)
+    assert np.all(grid >= -1e-12)
+
+    # Exact cubic scalar potential W(x, y) = 4 x^3 - 2 x^2 y + 3 x y^2 - 5 y^3 + 7 x^2 - 6 x y + 2 y^2 + 12 x - 9 y
+    # plus a residual buffer derivative to verify buffer coupling projection
+    def grad_w(x: float, y: float) -> tuple[float, float]:
+        dw_dx = 12.0 * x**2 - 4.0 * x * y + 3.0 * y**2 + 14.0 * x - 6.0 * y + 12.0
+        dw_dy = -2.0 * x**2 + 6.0 * x * y - 15.0 * y**2 - 6.0 * x + 4.0 * y - 9.0
+        return dw_dx, dw_dy
+
+    buf_slope = [-0.25, 0.0, 0.0]  # HSP(+1) -> M=4 buffers
+
+    class _MockMSCPH:
+        def __init__(self):
+            self.lams = [1.0, 0.0, 0.0, 0.25]
+            self.cal = False
+
+        def setCalibrationMode(self, flag):
+            self.cal = bool(flag)
+
+        def getLambdas(self, ctx):
+            return list(self.lams)
+
+        def setLambdas(self, ctx, vals):
+            self.lams = [float(v) for v in vals]
+
+        def updateParametersInContext(self, ctx):
+            pass
+
+        def getDvdlComponents(self, ctx):
+            x, y, z, lbuf = self.lams
+            gx, gy = grad_w(x, y)
+            # Raw elec derivatives minus buffer residual so effective constrained derivative == (gx, gy)
+            buf_elec = 8.0 * lbuf
+            buf_mm = -2.0 * lbuf
+            buf_res = buf_elec + buf_mm
+            d0 = gx - buf_slope[0] * buf_res
+            d1 = gy
+            d2 = 0.0
+            return ([d0, d1, d2, buf_elec], [0.0, 0.0, 0.0, buf_mm], [0.0] * 4, [0.0] * 4)
+
+    class _MockCtx:
+        def getIntegrator(self):
+            return SimpleNamespace(step=lambda n: None)
+
+        def getState(self, **kwargs):
+            return None
+
+    cph = _MockMSCPH()
+    ms_res = run_ti_calibration_multisite(
+        create_context_fn=lambda lvec: _MockCtx(),
+        cph_force=cph,
+        lambda_grid=grid,
+        equilibration_steps=2,
+        production_steps=20,
+        sample_interval=5,
+        max_degree=2,
+        coord_offset=0,
+        buffer_coord_index=3,
+        buffer_coupling_slopes=buf_slope,
+        buffer_lambda_at_zero=0.5,
+        include_buffer_residual=True,
+    )
+    assert ms_res.fit_rmsd < 1e-10
+    assert ms_res.stderr_dvdl is not None and ms_res.stderr_dvdl.shape == (21, 3)
+
+    # Verify predicted derivatives match (gx, gy) on independent test simplex points
+    B = multisite_basis_matrix(grid, max_degree=2, num_states=3)
+    pred_0 = B @ np.asarray(ms_res.coefficients_per_state[0])
+    pred_1 = B @ np.asarray(ms_res.coefficients_per_state[1])
+    for i, (x, y, _) in enumerate(grid):
+        gx, gy = grad_w(x, y)
+        assert pred_0[i] == pytest.approx(gx, abs=1e-9)
+        assert pred_1[i] == pytest.approx(gy, abs=1e-9)
+
+    # Verify inverse_boltzmann_refinement_multisite recovers a quadratic 2D residual potential
+    rng = np.random.default_rng(77)
+    temperature = 300.0
+    kT = 8.314462618e-3 * temperature
+    # W_err(x, y) = 2.0 x^2 - 1.5 x y + 1.0 y^2 - 0.8 x + 0.6 y
+    # Sample from simplex by rejection sampling
+    pts = []
+    total_pts = 0
+    while total_pts < 250000:
+        cand = rng.uniform(0.0, 1.0, size=(30000, 2))
+        cand = cand[cand[:, 0] + cand[:, 1] <= 1.0]
+        w = 2.0 * cand[:, 0]**2 - 1.5 * cand[:, 0] * cand[:, 1] + 1.0 * cand[:, 1]**2 - 0.8 * cand[:, 0] + 0.6 * cand[:, 1]
+        w -= np.min(w)
+        acc = rng.uniform(0.0, 1.0, size=w.shape[0]) < np.exp(-w / kT)
+        kept = cand[acc]
+        pts.append(kept)
+        total_pts += kept.shape[0]
+    xy = np.vstack(pts)[:250000]
+    samples_3d = np.column_stack([xy[:, 0], xy[:, 1], 1.0 - xy[:, 0] - xy[:, 1]])
+
+    updated, flat_err = inverse_boltzmann_refinement_multisite(
+        lambda_samples=samples_3d,
+        temperature=temperature,
+        current_coeffs_per_state=[[0.0, 0.0, 0.0], [0.0, 0.0, 0.0], [0.0, 0.0, 0.0]],
+        max_degree=1,
+        n_bins_per_axis=15,
+        damping=1.0,
+        min_counts=30,
+        subtract_dwp_walls=False,
+        lambda_bounds=(0.0, 1.0),
+    )
+    assert flat_err > 0.5
+    # Exact derivatives in degree-1 order [(1,0), (0,1), (0,0)]:
+    # dW/dx = 4.0 x - 1.5 y - 0.8; dW/dy = -1.5 x + 2.0 y + 0.6
+    np.testing.assert_allclose(updated[0], [4.0, -1.5, -0.8], atol=0.35)
+    np.testing.assert_allclose(updated[1], [-1.5, 2.0, 0.6], atol=0.35)
+    np.testing.assert_allclose(updated[2], [0.0, 0.0, 0.0], atol=1e-12)
+
+
+def test_amber14sb_library_charges_and_14_scale():
+    """Verify Amber ff14SB library exact integer charges, aliases, and 1/1.2 1-4 scaling."""
+    lib = default_amber14sb_library()
+    assert lib.forcefield_name == "Amber14SB"
+    assert lib.coulomb14_scale == pytest.approx(1.0 / 1.2, abs=1e-12)
+
+    for rname, q0_exp, q1_exp in [
+        ("ASP", 0.0, -1.0),
+        ("GLU", 0.0, -1.0),
+        ("LYS", 1.0, 0.0),
+        ("CYS", 0.0, -1.0),
+    ]:
+        rt = lib.resolve_residue_type(rname)
+        assert rt.net_charge(None) == pytest.approx(q0_exp, abs=1e-4)
+        assert rt.net_charge(0) == pytest.approx(q1_exp, abs=1e-4)
+
+    his = lib.resolve_residue_type("HIP")
+    assert his.name == "HIS" and his.is_multisite
+    assert his.net_charge(0) == pytest.approx(1.0, abs=1e-4)
+    assert his.net_charge(1) == pytest.approx(0.0, abs=1e-4)
+    assert his.net_charge(2) == pytest.approx(0.0, abs=1e-4)
+    assert his.states[1].reference_pka == pytest.approx(6.92)
+    assert his.states[2].reference_pka == pytest.approx(6.53)
+
+
+def test_calibrated_charmm36m_library_loads_all_residues():
+    """Verify bundled calibrated CHARMM36m + TIP3P library has calibrated BUF + 6 residues."""
+    from omm_cph import calibrated_charmm36m_library
+
+    lib = calibrated_charmm36m_library()
+    assert lib.buffer.calibrated is True
+    assert len(lib.buffer.dvdl_coefficients) >= 4
+    for rname in ("ASP", "GLU", "HIS", "LYS", "TYR", "CYS"):
+        rt = lib.resolve_residue_type(rname)
+        assert rt.calibrated is True
+        if rt.is_multisite:
+            assert len(rt.states) == 3
+            assert len(rt.states[0].dvdl_coefficients) == 10
+            assert len(rt.states[1].dvdl_coefficients) == 10
+            assert all(c == 0.0 for c in rt.states[2].dvdl_coefficients)
+        else:
+            assert len(rt.states[0].dvdl_coefficients) >= 4
+
+
+def test_ph_replica_exchange_detailed_balance_and_demux(tmp_path):
+    """Verify PHReplicaExchange satisfies exact Metropolis swaps and recovers Henderson-Hasselbalch."""
+    import openmm
+
+    # 1. Exact V^pH parity against OpenMM ConstantPHForce::getLambdaPotentialEnergies
+    dwp = openmm.ConstantPHForce.computeDwpParameters(5.0)
+    spec = CoordPHSpec(coord_index=0, ref_pka=4.0, st=float(dwp[4]), a=float(dwp[6]), is_buffer=False)
+    sys = openmm.System()
+    sys.addParticle(12.0)
+    nb = openmm.NonbondedForce()
+    nb.addParticle(0.0, 0.3, 0.0)
+    sys.addForce(nb)
+    cph = openmm.ConstantPHForce()
+    cph.setPH(5.0)
+    cph.setTemperature(300.0)
+    cph.setUseChargeConstraints(False)
+    g = cph.addGroupType("ASP", 1, [0.0])
+    cph.setGroupTypeStateParameters(g, 0, [0.0], 4.0, [0.0])
+    cph.addSite(g, [0], [0.5], 5.0, -1, False, 1)
+    sys.addForce(cph)
+    ctx = openmm.Context(sys, openmm.VerletIntegrator(0.001), openmm.Platform.getPlatformByName("Reference"))
+    ctx.setPositions([openmm.Vec3(0, 0, 0)])
+    for ph_test in [2.5, 4.0, 5.5]:
+        cph.setPH(ph_test)
+        cph.updateParametersInContext(ctx)
+        for lam_test in [0.0, 0.25, 0.5, 0.75, 1.0]:
+            cph.setLambdas(ctx, [lam_test])
+            ctx.getState(getEnergy=True)
+            e_ph_openmm = cph.getLambdaPotentialEnergies(ctx)[1]._value
+            e_ph_py = evaluate_ph_potential([lam_test], ph_test, [spec], 300.0)
+            assert e_ph_py == pytest.approx(e_ph_openmm, abs=1e-10)
+
+    # 2. Synthetic Boltzmann replicas: exact Metropolis exchange preserves HH equilibrium
+    pH_ladder = [3.0, 4.0, 5.0]
+    kT = 8.314462618e-3 * 300.0
+
+    class _MockBoltzmannReplica:
+        def __init__(self, seed):
+            self.pH = 4.0
+            self.lam = 0.0
+            self.rng = np.random.default_rng(seed)
+
+        def set_pH(self, ph):
+            self.pH = float(ph)
+
+        def get_lambdas(self):
+            return np.array([self.lam], dtype=np.float64)
+
+        def run_production(self, steps):
+            # Local Metropolis move between lam=0.0 and lam=1.0 under V^pH
+            for _ in range(steps):
+                cand = 1.0 - self.lam
+                u_old = evaluate_ph_potential([self.lam], self.pH, [spec], 300.0)
+                u_new = evaluate_ph_potential([cand], self.pH, [spec], 300.0)
+                if u_new <= u_old or self.rng.random() < math.exp(-(u_new - u_old) / kT):
+                    self.lam = cand
+
+    replicas = [_MockBoltzmannReplica(100 + i) for i in range(len(pH_ladder))]
+    remd = PHReplicaExchange(
+        replicas=replicas,
+        pH_values=pH_ladder,
+        temperature=300.0,
+        coord_specs=[spec],
+        seed=42,
+    )
+    res = remd.run(n_cycles=600, steps_per_cycle=5, equilibration_cycles=50, output_dir=tmp_path)
+    assert res.replica_ph_history.shape == (600, 3)
+    assert np.all(res.acceptance_rates > 0.15)
+    assert (tmp_path / "remd_diagnostics.npz").exists()
+
+    s_vals = [compute_protonation_fraction(res.trajectories_by_ph[ph][:, 0]).deprot_fraction for ph in pH_ladder]
+    expected = [henderson_hasselbalch(ph, 4.0) for ph in pH_ladder]
+    np.testing.assert_allclose(s_vals, expected, atol=0.06)

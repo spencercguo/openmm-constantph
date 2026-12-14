@@ -179,8 +179,8 @@ cph.setGroupTypeStateParameters(
 # Register a 3-state multisite group type (reference state tracks simulation pH)
 g_three = cph.addGroupType("THREE_STATE", 3, [0.0, 0.0, 0.0])
 cph.setGroupTypeStateParameters(g_three, 0, [0.5, 0.5, 0.0], 4.5, [0.0])
-cph.setGroupTypeStateParameters(g_three, 1, [0.3, -0.3, 0.0], 6.53, [0.0])
-cph.setGroupTypeStateParameters(g_three, 2, [-0.3, 0.3, 0.0], 6.92, [0.0])
+cph.setGroupTypeStateParameters(g_three, 1, [0.3, -0.3, 0.0], 6.92, [0.0])
+cph.setGroupTypeStateParameters(g_three, 2, [-0.3, 0.3, 0.0], 6.53, [0.0])
 
 # Register the collective buffer group type
 g_buf = cph.addGroupType("BUF", 1, [-0.5])
@@ -480,13 +480,14 @@ Review the detailed support matrix, force-field requirements, and parameter cali
 | **`Reference` platform** | Verified | Double-precision reference kernels for `NoCutoff`, `CutoffNonPeriodic`, `CutoffPeriodic`, and `PME` |
 | **`CPU` platform (`cpupme`)** | Verified | SIMD `CpuNonbondedForceFvec` potential accumulation and `cpupme` charge derivatives (`includeChargeDerivatives=true`); zero overhead when `ConstantPHForce` is absent |
 | **`OpenCL` and `Metal` platforms** | Verified | Unified `platforms/common` GPU kernels using portable double-float (`cph_df`) arithmetic so Apple Silicon `Metal` avoids raw `double` shaders |
-| **`CUDA` and `HIP` platforms** | Implemented, hardware-untested | Symmetric `platforms/common` + `platforms/{cuda,hip}` kernels; compile and verify on NVIDIA hardware with `scripts/colab_cuda_verify.sh` |
+| **`CUDA` platform** | Verified | Verified on Google Colab NVIDIA GPU (`67/67` tests passing across `Reference`/`CPU`/`CUDA`); `cph_df` uses native IEEE-754 `double` arithmetic under `__CUDA_ARCH__` to stay immune to `--use_fast_math` |
+| **`HIP` platform** | Implemented, hardware-untested | Symmetric `platforms/common` + `platforms/hip` kernels (`USE_HIP` uses native `double` in `cph_df`); awaits AMD GPU hardware testing |
 | **On-device GPU PME** | Supported | `useCpuPme` is automatically disabled in `CommonCalcNonbondedForce` whenever `ConstantPHForce` is present so PME potential gather stays on the GPU |
 | **Scaled 1–4 exceptions** | Supported | Dynamically updates `chargeProd` for registered 1–4 pairs, including pairs with initial `chargeProd == 0` and `epsilon == 0` (dummy hydrogens) |
 | **Multisite and charge constraints** | Supported | Enforces $\sum_k \lambda_k = 1$ per multisite residue and $\sum q_i(\lambda) = Q_{\text{tot}}$ per non-negative `chargeConstraintGroup` via Gram projection |
 | **Non-electrostatic terms** | Not $\lambda$-interpolated | Lennard-Jones and bonded parameters remain fixed across protonation states, matching Aho et al. (2022) |
-| **C and Fortran wrappers** | Requires workaround if enabled | `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` requires adding `'static std::vector<double> OpenMM::ConstantPHForce::computeDwpParameters'` to `skipMethods` in `openmm/wrappers/generateWrappers.py` |
-| **pH-REMD and Amber templates** | Not yet included | Single-context `run_ph_series` is provided; replica-exchange pH-REMD orchestration and Amber constant-pH libraries are planned follow-ups |
+| **C and Fortran wrappers** | Supported | `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` is supported (`ConstantPHForce::computeDwpParameters` is skipped in `openmm/wrappers/generateWrappers.py`); disabled by default in `scripts/build_openmm.sh` for faster builds |
+| **pH-REMD and Amber templates** | Supported | Exact Metropolis pH-REMD (`PHReplicaExchange` in `omm_cph/remd.py`) and Amber ff14SB RESP charge library (`default_amber14sb_library()`, `coulomb14_scale = 1/1.2`, uncalibrated placeholders) are included |
 
 ### Force-field and water-model notes
 
@@ -495,13 +496,14 @@ Review the detailed support matrix, force-field requirements, and parameter cali
 
 ### Calibration status of built-in residues
 
-`default_charmm36m_library()` defines charge templates and `BUF` parameters, but requires OpenMM calibration before production $\text{p}K_a$ simulations.
+- `calibrated_charmm36m_library()` loads the bundled OpenMM CHARMM36m + TIP3P Metal-calibrated parameter set (`omm_cph/data/charmm36m_tip3p_calibrated.json`, `calibrated=True` for `BUF`, `ASP`, `GLU`, 3-state `HIS`, `LYS`, `TYR`, `CYS`; see `docs/calibration_charmm36m_report.json`). For tighter $\pm 0.1$ pH unit production polishing via multi-ns CUDA sampling, run `bash scripts/colab_calibrate_charmm36m.sh`.
+- `default_charmm36m_library()` and `default_amber14sb_library()` provide uncalibrated charge templates (`calibrated=False`) for custom calibration workflows.
 
 | Group type | States | Reference $\text{p}K_a$ | Default `dvdl_coefficients` source | `calibrated` flag |
 | :--- | :--- | :--- | :--- | :--- |
 | `ASP` | 2-state (`ASPP` $\to$ `ASP`) | `3.65` | `gromacs-constantph` reference test coefficients | `False` |
 | `GLU` | 2-state (`GLUP` $\to$ `GLU`) | `4.25` | `gromacs-constantph` reference test coefficients | `False` |
-| `HIS` | 3-state (`HSP`, `HSD`, `HSE`) | `[None, 6.53, 6.92]` | `[0.0]` placeholder | `False` |
+| `HIS` | 3-state (`HSP`, `HSD`, `HSE`) | `[None, 6.92, 6.53]` | `[0.0]` placeholder | `False` |
 | `LYS` | 2-state (`LYS` $\to$ `LSN`) | `10.4` | `[0.0]` placeholder | `False` |
 | `TYR` | 2-state (`TYR` $\to$ phenolate) | `9.8` | `[0.0]` placeholder | `False` |
 | `CYS` | 2-state (`CYS` $\to$ `CYSD`) | `8.55` | `[0.0]` placeholder | `False` |

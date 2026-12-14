@@ -624,6 +624,9 @@ class ConstantPHBuilder:
             else:
                 custom_nb.setNonbondedMethod(openmm.CustomNonbondedForce.CutoffPeriodic)
             custom_nb.setCutoffDistance(nonbonded_force.getCutoffDistance())
+            if hasattr(nonbonded_force, "getUseSwitchingFunction") and nonbonded_force.getUseSwitchingFunction():
+                custom_nb.setUseSwitchingFunction(True)
+                custom_nb.setSwitchingDistance(nonbonded_force.getSwitchingDistance())
             custom_nb.setUseLongRangeCorrection(False)
 
             active_partners: Set[int] = set()
@@ -737,7 +740,7 @@ class ConstantPHBuilder:
         system: Any,
         topology: Any,
         nonbonded_force: Any,
-        coulomb14_scale: float = 1.0,
+        coulomb14_scale: Optional[float] = None,
         attach_to_system: bool = True,
     ) -> Tuple[Any, List[SiteMetadata]]:
         """Assemble ``ConstantPHForce``, verify charge neutrality, and attach to ``system``.
@@ -822,11 +825,16 @@ class ConstantPHBuilder:
                 site.buffer_multiplier,
             )
 
+        eff_coulomb14_scale = (
+            float(self.library.coulomb14_scale)
+            if coulomb14_scale is None
+            else float(coulomb14_scale)
+        )
         self.discover_scaled_14_exceptions(
             topology=topology,
             nonbonded_force=nonbonded_force,
             titratable_atoms=self.titratable_atom_indices(include_buffer=False),
-            coulomb14_scale=coulomb14_scale,
+            coulomb14_scale=eff_coulomb14_scale,
             cph_force=cph,
         )
 

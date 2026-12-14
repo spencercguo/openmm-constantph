@@ -22,7 +22,7 @@ from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tupl
 
 import numpy as np
 
-BOLTZ_KJ_MOL_K = 8.314462618e-3  # R_GAS * 1e-3 in kJ/(mol*K)
+BOLTZ_KJ_MOL_K = 8.31446261815324e-3  # Exact SI R_GAS * 1e-3 in kJ/(mol*K) matching OpenMM
 
 
 @dataclass
@@ -47,6 +47,34 @@ class MultisiteCalibrationResult:
     mean_dvdl: np.ndarray
     fit_rmsd: float
     potential_coefficients: Dict[Tuple[int, ...], float]
+    stderr_dvdl: Optional[np.ndarray] = None
+
+
+def generate_simplex_grid(num_states: int = 3, step: float = 0.2) -> np.ndarray:
+    """Generate a regular barycentric grid on the ``(num_states - 1)``-simplex.
+
+    Every row ``lam`` satisfies ``lam_k >= 0`` and ``sum(lam) == 1.0``.
+    """
+    if num_states < 2:
+        raise ValueError(f"num_states must be >= 2, got {num_states}")
+    if step <= 0.0 or step > 1.0:
+        raise ValueError(f"step must be in (0, 1], got {step}")
+
+    n_intervals = int(round(1.0 / float(step)))
+    if n_intervals < 1:
+        raise ValueError(f"step={step} produces invalid grid resolution")
+
+    def _compositions(k_vars: int, total: int) -> List[Tuple[int, ...]]:
+        if k_vars == 1:
+            return [(total,)]
+        out: List[Tuple[int, ...]] = []
+        for i in range(total, -1, -1):
+            for rest in _compositions(k_vars - 1, total - i):
+                out.append((i,) + rest)
+        return out
+
+    tuples = _compositions(num_states, n_intervals)
+    return np.asarray(tuples, dtype=np.float64) / float(n_intervals)
 
 
 def power_components_exponents(n_vars: int, total_power: int) -> List[Tuple[int, ...]]:
@@ -372,6 +400,28 @@ def _block_mean_stderr(values: np.ndarray, n_blocks: int) -> Tuple[float, float]
     return mean, stderr
 
 
+def _extract_context_and_step(obj: Any) -> Tuple[Any, Callable[[int], None]]:
+    """Normalize a Simulation, ``(Context, Integrator)`` tuple, or Context."""
+    if hasattr(obj, "context") and hasattr(obj, "step"):
+        return obj.context, obj.step
+    if isinstance(obj, tuple) and len(obj) == 2:
+        context, integrator = obj
+        return context, integrator.step
+    return obj, obj.getIntegrator().step
+
+
+def _unwrap_float_seq(vals: Any) -> np.ndarray:
+    """Convert a sequence of floats or OpenMM Quantities to float64 ndarray."""
+    if hasattr(vals, "value_in_unit"):
+        vals = vals.value_in_unit(vals.unit)
+    out = []
+    for v in vals:
+        if hasattr(v, "value_in_unit"):
+            v = v._value
+        out.append(float(v))
+    return np.asarray(out, dtype=np.float64)
+
+
 def run_ti_calibration_1d(
     create_context_fn: Callable[[float], Any],
     cph_force: Any,
@@ -382,17 +432,34 @@ def run_ti_calibration_1d(
     degree: int = 6,
     n_blocks: int = 5,
     site_index: int = 0,
+    buffer_coord_index: Optional[int] = None,
+    buffer_coupling_slope: Optional[float] = None,
+    buffer_lambda_at_zero: Optional[float] = None,
+    include_buffer_residual: bool = True,
 ) -> CalibrationResult:
     """Run fixed-lambda TI calibration windows and fit 1D ``dvdlCoefficients``.
 
     ``create_context_fn(lam)`` may return an OpenMM ``Simulation``, a
     ``(context, integrator)`` tuple, or a ``Context``. ``cph_force`` is placed
     in ``calibrationMode=True`` during execution.
+
+    When ``buffer_coord_index`` is provided (along with ``buffer_coupling_slope``
+    and ``buffer_lambda_at_zero``), each window neutralizes the box by setting
+    ``lambda_buf = buffer_lambda_at_zero + buffer_coupling_slope * lam`` and,
+    if ``include_buffer_residual=True``, adds the exact constrained residual
+    ``buffer_coupling_slope * (dvdl_elec[buf] + dvdl_mm[buf])`` to the sampled
+    derivative.
     """
     if sample_interval <= 0:
         raise ValueError("sample_interval must be positive")
     if production_steps <= 0:
         raise ValueError("production_steps must be positive")
+    if buffer_coord_index is not None and (
+        buffer_coupling_slope is None or buffer_lambda_at_zero is None
+    ):
+        raise ValueError(
+            "buffer_coupling_slope and buffer_lambda_at_zero are required when buffer_coord_index is set"
+        )
 
     cph_force.setCalibrationMode(True)
     grid = np.asarray(lambda_grid, dtype=np.float64)
@@ -401,18 +468,15 @@ def run_ti_calibration_1d(
 
     for idx, lam in enumerate(grid):
         obj = create_context_fn(float(lam))
-        if hasattr(obj, "context") and hasattr(obj, "step"):
-            context = obj.context
-            step_fn = obj.step
-        elif isinstance(obj, tuple) and len(obj) == 2:
-            context, integrator = obj
-            step_fn = integrator.step
-        else:
-            context = obj
-            step_fn = context.getIntegrator().step
+        context, step_fn = _extract_context_and_step(obj)
 
-        current_lams = list(cph_force.getLambdas(context))
+        current_lams = list(_unwrap_float_seq(cph_force.getLambdas(context)))
         current_lams[site_index] = float(lam)
+        if buffer_coord_index is not None:
+            assert buffer_coupling_slope is not None and buffer_lambda_at_zero is not None
+            current_lams[buffer_coord_index] = float(
+                buffer_lambda_at_zero + buffer_coupling_slope * float(lam)
+            )
         cph_force.setLambdas(context, current_lams)
         cph_force.updateParametersInContext(context)
 
@@ -424,18 +488,26 @@ def run_ti_calibration_1d(
         for s_idx in range(n_samples):
             step_fn(int(sample_interval))
             context.getState(getForces=True)
-            dvdl_elec = cph_force.getDvdlComponents(context)[0]
-            val = dvdl_elec[site_index]
-            if hasattr(val, "value_in_unit"):
-                val = val._value
-            samples[s_idx] = float(val)
+            comps = cph_force.getDvdlComponents(context)
+            dvdl_elec = _unwrap_float_seq(comps[0])
+            val = float(dvdl_elec[site_index])
+            if buffer_coord_index is not None and include_buffer_residual:
+                assert buffer_coupling_slope is not None
+                dvdl_mm = _unwrap_float_seq(comps[1])
+                val += float(buffer_coupling_slope) * float(
+                    dvdl_elec[buffer_coord_index] + dvdl_mm[buffer_coord_index]
+                )
+            samples[s_idx] = val
 
         means[idx], stderrs[idx] = _block_mean_stderr(samples, n_blocks)
 
     coeffs, fit_rmsd, dg_profile = fit_1d_calibration_polynomial(
         grid, means, degree=degree
     )
-    dg_total = float(evaluate_1d_potential(np.array([0.0]), coeffs)[0] - evaluate_1d_potential(np.array([1.0]), coeffs)[0])
+    dg_total = float(
+        evaluate_1d_potential(np.array([0.0]), coeffs)[0]
+        - evaluate_1d_potential(np.array([1.0]), coeffs)[0]
+    )
     # Note: Delta G_elec(1) - Delta G_elec(0) = -(V^MM(1) - V^MM(0))
     return CalibrationResult(
         coefficients=coeffs,
@@ -446,6 +518,111 @@ def run_ti_calibration_1d(
         delta_g_profile=dg_profile,
         delta_g_total=dg_total,
     )
+
+
+def run_ti_calibration_multisite(
+    create_context_fn: Callable[[np.ndarray], Any],
+    cph_force: Any,
+    lambda_grid: np.ndarray,
+    equilibration_steps: int = 5000,
+    production_steps: int = 25000,
+    sample_interval: int = 50,
+    max_degree: int = 5,
+    n_blocks: int = 5,
+    coord_offset: int = 0,
+    buffer_coord_index: Optional[int] = None,
+    buffer_coupling_slopes: Optional[Sequence[float]] = None,
+    buffer_lambda_at_zero: Optional[float] = None,
+    include_buffer_residual: bool = True,
+) -> MultisiteCalibrationResult:
+    """Run fixed-lambda TI windows on a K-state simplex grid and fit conservative ``V^MM``.
+
+    Args:
+        create_context_fn: Callable receiving a 1D ndarray of shape ``(K,)`` on the simplex
+            and returning a Simulation, ``(Context, Integrator)`` tuple, or Context.
+        cph_force: OpenMM ``ConstantPHForce`` instance.
+        lambda_grid: Array of shape ``(N, K)`` with rows summing to 1.0.
+        equilibration_steps: Equilibration steps per simplex point.
+        production_steps: Production steps per simplex point.
+        sample_interval: Steps between ``dvdl`` samples.
+        max_degree: Maximum degree of ``dV / dlambda`` polynomial (default 5).
+        n_blocks: Number of blocks for standard-error estimation.
+        coord_offset: First lambda coordinate index of this multisite residue.
+        buffer_coord_index: Optional lambda coordinate index of a collective ``BUF`` site.
+        buffer_coupling_slopes: Sequence of length ``K`` giving ``d(lambda_buf)/d(lambda_k)``
+            (i.e. ``-Delta Q_k / (M * Delta q_buf)``).
+        buffer_lambda_at_zero: ``lambda_buf`` when ``sum_k Q_k lambda_k == 0``.
+        include_buffer_residual: When True and ``buffer_coord_index`` is set, adds
+            ``slope_k * (dvdl_elec[buf] + dvdl_mm[buf])`` to each coordinate's derivative.
+    """
+    if sample_interval <= 0:
+        raise ValueError("sample_interval must be positive")
+    if production_steps <= 0:
+        raise ValueError("production_steps must be positive")
+
+    grid = np.asarray(lambda_grid, dtype=np.float64)
+    if grid.ndim != 2 or grid.shape[1] < 2:
+        raise ValueError(f"Expected 2D simplex lambda_grid with K >= 2 columns, got shape {grid.shape}")
+    n_pts, num_states = grid.shape
+
+    slopes_arr: Optional[np.ndarray] = None
+    if buffer_coord_index is not None:
+        if buffer_coupling_slopes is None or buffer_lambda_at_zero is None:
+            raise ValueError(
+                "buffer_coupling_slopes and buffer_lambda_at_zero are required when buffer_coord_index is set"
+            )
+        slopes_arr = np.asarray(buffer_coupling_slopes, dtype=np.float64)
+        if slopes_arr.shape != (num_states,):
+            raise ValueError(
+                f"Expected buffer_coupling_slopes of length {num_states}, got {slopes_arr.shape}"
+            )
+
+    cph_force.setCalibrationMode(True)
+    means = np.zeros((n_pts, num_states), dtype=np.float64)
+    stderrs = np.zeros((n_pts, num_states), dtype=np.float64)
+
+    for idx in range(n_pts):
+        lam_vec = grid[idx]
+        obj = create_context_fn(lam_vec)
+        context, step_fn = _extract_context_and_step(obj)
+
+        current_lams = list(_unwrap_float_seq(cph_force.getLambdas(context)))
+        for k in range(num_states):
+            current_lams[coord_offset + k] = float(lam_vec[k])
+        if buffer_coord_index is not None:
+            assert slopes_arr is not None and buffer_lambda_at_zero is not None
+            current_lams[buffer_coord_index] = float(
+                buffer_lambda_at_zero + float(np.dot(slopes_arr, lam_vec))
+            )
+        cph_force.setLambdas(context, current_lams)
+        cph_force.updateParametersInContext(context)
+
+        if equilibration_steps > 0:
+            step_fn(int(equilibration_steps))
+
+        n_samples = max(1, int(production_steps) // int(sample_interval))
+        samples = np.empty((n_samples, num_states), dtype=np.float64)
+        for s_idx in range(n_samples):
+            step_fn(int(sample_interval))
+            context.getState(getForces=True)
+            comps = cph_force.getDvdlComponents(context)
+            dvdl_elec = _unwrap_float_seq(comps[0])
+            vals = dvdl_elec[coord_offset : coord_offset + num_states].copy()
+            if buffer_coord_index is not None and include_buffer_residual:
+                assert slopes_arr is not None
+                dvdl_mm = _unwrap_float_seq(comps[1])
+                buf_res = float(dvdl_elec[buffer_coord_index] + dvdl_mm[buffer_coord_index])
+                vals += slopes_arr * buf_res
+            samples[s_idx, :] = vals
+
+        for k in range(num_states):
+            means[idx, k], stderrs[idx, k] = _block_mean_stderr(samples[:, k], n_blocks)
+
+    res = fit_multisite_calibration_polynomial(
+        grid, means, num_states=num_states, max_degree=max_degree
+    )
+    res.stderr_dvdl = stderrs
+    return res
 
 
 def _dwp_barrier0_potential(lam: np.ndarray) -> np.ndarray:
@@ -525,3 +702,132 @@ def inverse_boltzmann_refinement_1d(
 
     updated = curr_padded + float(damping) * dc_padded
     return [float(c) for c in updated], flatness_error
+
+
+def inverse_boltzmann_refinement_multisite(
+    lambda_samples: np.ndarray,
+    temperature: float,
+    current_coeffs_per_state: Sequence[Sequence[float]],
+    max_degree: int = 5,
+    n_bins_per_axis: int = 12,
+    damping: float = 0.5,
+    min_counts: int = 5,
+    subtract_dwp_walls: bool = True,
+    lambda_bounds: Tuple[float, float] = (-0.02, 1.02),
+) -> Tuple[List[List[float]], float]:
+    """Refine conservative multisite ``dvdlCoefficients`` via Inverse-Boltzmann iteration.
+
+    Given ``lambda_samples`` of shape ``(N_frames, K)`` from a free-lambda
+    (``barrier = 0``, equal ``reference_pka = pH``) simulation on the K-state
+    simplex, histograms the ``K - 1`` independent coordinates, evaluates
+    ``Delta V = -k_B T ln P(lambda)``, fits a single scalar polynomial of total
+    degree ``max_degree + 1``, differentiates it analytically w.r.t. each
+    independent coordinate, and updates ``c_new[k] = c_curr[k] + damping * dc[k]``
+    while keeping state ``K - 1`` coefficients identically zero.
+    """
+    if temperature <= 0:
+        raise ValueError(f"temperature must be positive, got {temperature}")
+    if not (0.0 < damping <= 1.0):
+        raise ValueError(f"damping must be in (0, 1], got {damping}")
+
+    arr = np.asarray(lambda_samples, dtype=np.float64)
+    if arr.ndim != 2 or arr.shape[1] < 2:
+        raise ValueError(f"Expected 2D lambda_samples of shape (N, K>=2), got {arr.shape}")
+    num_states = arr.shape[1]
+    n_indep = num_states - 1
+    if len(current_coeffs_per_state) != num_states:
+        raise ValueError(
+            f"Expected {num_states} coefficient lists, got {len(current_coeffs_per_state)}"
+        )
+
+    indep_samples = arr[:, :n_indep]
+    hist_range = [lambda_bounds] * n_indep
+    counts, edges = np.histogramdd(indep_samples, bins=n_bins_per_axis, range=hist_range)
+    axis_centers = [0.5 * (e[:-1] + e[1:]) for e in edges]
+    axis_lo = [e[:-1] for e in edges]
+    axis_hi = [e[1:] for e in edges]
+    mesh = np.meshgrid(*axis_centers, indexing="ij")
+    lo_mesh = np.meshgrid(*axis_lo, indexing="ij")
+    hi_mesh = np.meshgrid(*axis_hi, indexing="ij")
+    centers = np.column_stack([m.ravel() for m in mesh])
+    lo_corners = np.column_stack([m.ravel() for m in lo_mesh])
+    hi_corners = np.column_stack([m.ravel() for m in hi_mesh])
+    flat_counts = counts.ravel()
+
+    # Keep only full hypercube bins completely inside the simplex support so
+    # diagonal boundary bins do not suffer partial-volume histogram bias.
+    in_simplex = (
+        np.all(lo_corners >= lambda_bounds[0] - 1e-12, axis=1)
+        & np.all(hi_corners <= lambda_bounds[1] + 1e-12, axis=1)
+        & (1.0 - np.sum(hi_corners, axis=1) >= lambda_bounds[0] - 1e-12)
+        & (1.0 - np.sum(lo_corners, axis=1) <= lambda_bounds[1] + 1e-12)
+    )
+    pot_degree = max_degree + 1
+    pot_exps = all_monomial_exponents(n_indep, pot_degree)
+    n_pot = len(pot_exps)
+
+    mask = in_simplex & (flat_counts >= min_counts)
+    if int(np.sum(mask)) < n_pot:
+        mask = in_simplex & (flat_counts >= 1)
+    if int(np.sum(mask)) < n_pot:
+        raise ValueError(
+            f"Too few populated simplex histogram bins ({int(np.sum(mask))}) for degree {max_degree} "
+            f"(need at least {n_pot})"
+        )
+
+    sel_centers = centers[mask]
+    sel_counts = flat_counts[mask].astype(np.float64)
+    kT = BOLTZ_KJ_MOL_K * float(temperature)
+    probs = sel_counts / float(np.sum(sel_counts))
+    delta_v = -kT * np.log(probs)
+
+    if subtract_dwp_walls:
+        dwp_sum = np.zeros_like(delta_v)
+        for v in range(n_indep):
+            dwp_sum += _dwp_barrier0_potential(sel_centers[:, v])
+        dwp_sum += _dwp_barrier0_potential(1.0 - np.sum(sel_centers, axis=1))
+        delta_v = delta_v - dwp_sum
+
+    delta_v = delta_v - np.min(delta_v)
+    flatness_error = float(np.max(delta_v) - np.min(delta_v))
+
+    # Weighted least-squares fit of scalar potential Delta W(lam_0, ..., lam_{K-2})
+    design = multisite_basis_matrix(sel_centers, max_degree=pot_degree)
+    sqrt_w = np.sqrt(sel_counts)
+    w_coeffs, *_ = np.linalg.lstsq(
+        design * sqrt_w[:, np.newaxis], delta_v * sqrt_w, rcond=None
+    )
+
+    exp_to_idx = {exp: idx for idx, exp in enumerate(pot_exps)}
+    deriv_exps = all_monomial_exponents(n_indep, max_degree)
+    n_deriv = len(deriv_exps)
+
+    updated_per_state: List[List[float]] = []
+    for k in range(n_indep):
+        dc = np.zeros(n_deriv, dtype=np.float64)
+        for d_idx, dexp in enumerate(deriv_exps):
+            pexp = list(dexp)
+            pexp[k] += 1
+            p_idx = exp_to_idx[tuple(pexp)]
+            dc[d_idx] = float(pexp[k] * w_coeffs[p_idx])
+
+        curr = np.asarray(current_coeffs_per_state[k], dtype=np.float64)
+        if curr.size != n_deriv:
+            if curr.size == 1 and curr[0] == 0.0:
+                curr = np.zeros(n_deriv, dtype=np.float64)
+            else:
+                # Pad lower-degree current coefficients into higher-degree basis
+                old_deg = 0
+                while len(all_monomial_exponents(n_indep, old_deg)) < curr.size:
+                    old_deg += 1
+                old_exps = all_monomial_exponents(n_indep, old_deg)
+                if len(old_exps) != curr.size:
+                    raise ValueError(
+                        f"Cannot map current_coeffs_per_state[{k}] of length {curr.size} into degree {max_degree}"
+                    )
+                old_map = {e: float(c) for e, c in zip(old_exps, curr)}
+                curr = np.asarray([old_map.get(e, 0.0) for e in deriv_exps], dtype=np.float64)
+        updated_per_state.append([float(v) for v in (curr + float(damping) * dc)])
+
+    updated_per_state.append([0.0] * n_deriv)
+    return updated_per_state, flatness_error

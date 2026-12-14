@@ -9,15 +9,15 @@
 We have implemented **scalable constant-pH molecular dynamics ($\lambda$-dynamics)** following **Aho et al. (JCTC 2022)**, **Buslaev et al. (JCTC 2022)**, and **Jansen et al. (JCIM 2024, `phbuilder`)** natively inside an **OpenMM 8.7.0** core fork (`ConstantPHForce`, `ConstantPHMath`, `Serialization`, Python SWIG bindings, `Reference`, `CPU`/`cpupme`, and `Common` GPU for `OpenCL`/`Metal`/`CUDA`/`HIP`), paired with an end-to-end Python workflow package (`omm_cph`).
 
 ### Current Verified Status
-- **All 84/84 tests pass** across `Reference`, `CPU`, `OpenCL`, and `Metal` on Apple Silicon macOS:
+- **All 92/92 tests pass** across `Reference`, `CPU`, `OpenCL`, and `Metal` on Apple Silicon macOS (and **67/67 passed** on Google Colab `Reference`, `CPU`, `CUDA` prior to adding pH-REMD/Amber/calibration tests):
   - `tests/test_cphmd_core.py`: **54/54** passed (`Reference`, `CPU`, `OpenCL`, `Metal`)
-  - `tests/test_end_to_end_workflow.py`: **16/16** passed (`Reference`, `CPU`, `OpenCL`, `Metal`)
-  - `tests/test_workflow_units.py`: **14/14** passed (pure-Python parameter, fitting, builder, reporter, and analysis units)
+  - `tests/test_end_to_end_workflow.py`: **20/20** passed (`Reference`, `CPU`, `OpenCL`, `Metal`, including `test_ph_replica_exchange_end_to_end`)
+  - `tests/test_workflow_units.py`: **18/18** passed (pure-Python parameter, CHARMM36m/Amber14SB, 1D & 2D multisite TI/IBR fitting, builder, reporter, pH-REMD, and analysis units)
 - **$O(1)$ scaling in titratable site count verified** on explicit TIP3P PME boxes (`scripts/benchmark_scaling.py`):
   - **Metal GPU** (9,720 atoms, 1,000 steps + 100 warmup, `docs/benchmark_metal.json`): `135.8 ns/day` (`+13.6%`) at `1` site and `136.2 ns/day` (`+13.2%`) at `10` sites, to `123.5 ns/day` (`+24.9%`) at `50` sites and `123.2 ns/day` (`+25.2%`) at `100` sites vs. fixed-charge MD (`154.2 ns/day`). On a larger 6,000-water box (18,090 atoms, 500 steps + 100 warmup), overhead is `+1.8%` (`102.5 ns/day` at `1` site) and `+6.9%` (`97.6 ns/day` at `10` sites) vs. fixed-charge MD (`104.3 ns/day`).
   - **CPU** (3,720 atoms, 200 steps + 20 warmup, `docs/benchmark_cpu.json`): `55.2 ns/day` (`+8.1%`) at `1` site to `52.3 ns/day` (`+14.1%`) at `100` sites vs. fixed-charge MD (`59.6 ns/day`).
 - **CUDA & HIP status**:
-  - **CUDA**: Compiled and tested on Google Colab NVIDIA GPU — **64/67 tests passed** on the initial run (all end-to-end explicit-solvent, multisite, charge neutrality, NVE energy conservation, and checkpoint tests passed). The 3 remaining failures were diagnosed and fixed (`openmm` `24810a5`: native `double` arithmetic in `cph_df` under `__CUDA_ARCH__`/`USE_HIP` to avoid `--use_fast_math` precision loss; `main` `49ef21f`: `h = 0.1` for single-precision quadratic PME FD). Awaiting final re-run via the Pixi-powered `scripts/colab_cuda_verify.sh` to confirm **67/67 passed** and record `CUDA` $O(1)$ scaling.
+  - **CUDA (Verified)**: Compiled and verified on Google Colab NVIDIA GPU — **67/67 tests passed** across `Reference`, `CPU`, and `CUDA` (41 core + 12 end-to-end + 14 workflow unit tests, `230.34s`). $O(1)$ scaling recorded (`docs/benchmark_cuda.json`, 9,720 atoms, 2,000 steps + 200 warmup): `644.4 ns/day` (`+43.8%`) at `1` site, `637.0 ns/day` (`+45.5%`) at `10` sites, `619.6 ns/day` (`+49.6%`) at `50` sites, and `575.6 ns/day` (`+61.0%`) at `100` sites vs. fixed-charge MD (`926.9 ns/day`).
   - **HIP**: Implemented symmetrically in `platforms/common/` and `platforms/hip/` (`3e35bda`, `04556c7`, `24810a5`), not yet compiled or tested on AMD hardware.
 
 ---
@@ -115,29 +115,38 @@ pixi run benchmark -- --n-waters 3000 --steps 1000 --warmup-steps 100 \
    `if (useCpuPme && !doLJPME && usePosqCharges && !hasConstantPH)` prevents `CommonCalcNonbondedForceKernel` from routing PME reciprocal space to `cpupme`, keeping PME $\phi_i$ gather on-device inside `pme.cc`.
 7. **`CustomNonbondedForce` exclusion synchronization** (`omm_cph/builder.py:833-848`):
    `ConstantPHBuilder.build_constant_ph_force()` copies all `NonbondedForce` exceptions as exclusions into every `CustomNonbondedForce` in the `System` (required by OpenMM `CPU`/`OpenCL`/`Metal`/`CUDA` kernels). Note that `charmm36/water.xml` puts water LJ into a `CustomNonbondedForce`, whereas `amber14/tip3p.xml` puts it in `NonbondedForce`.
-8. **`CUDA` near-verified; `HIP` hardware-untested**:
-   CUDA compiled and passed 64/67 on Colab; the 3 failures were fixed in `24810a5` and `49ef21f` (ready for final 67/67 re-run + CUDA scaling benchmark). HIP (`nonbonded.hip`, `Hip*`) mirrors CUDA/OpenCL/Metal and awaits AMD hardware testing.
-9. **Uncalibrated placeholder coefficients in `omm_cph/parameters.py`**:
-   `ASP` and `GLU` carry GROMACS test coefficients (`calibrated=False`); `HIS`, `LYS`, `TYR`, `CYS`, and `BUF` carry `[0.0]` placeholder coefficients (`calibrated=False`) awaiting production OpenMM CHARMM36m + TIP3P calibration.
+8. **`CUDA` verified; `HIP` hardware-untested**:
+   `CUDA` is verified on Google Colab (**67/67 passed** across `Reference`/`CPU`/`CUDA` + `docs/benchmark_cuda.json`). `HIP` (`nonbonded.hip`, `Hip*`) mirrors `CUDA`/`OpenCL`/`Metal` and awaits AMD hardware testing.
+9. **Built-in vs. calibrated parameter libraries (`omm_cph/parameters.py`, `omm_cph/data/`)**:
+   - `calibrated_charmm36m_library()` loads `omm_cph/data/charmm36m_tip3p_calibrated.json` containing Metal-calibrated CHARMM36m + TIP3P `dvdl_coefficients` (`calibrated=True`) for `BUF`, `ASP`, `GLU`, 3-state `HIS` (`HSD=6.92`, `HSE=6.53`), `LYS`, `TYR`, and `CYS` (diagnostics in `docs/calibration_charmm36m_report.json`). Initial Metal validation (`120 ps/pH`) shows clean titration across all 6 residues (`ASP` −0.25, `TYR` −0.31, 3-state `HIS` −0.30 with `HSE > HSD` tautomer dominance, `GLU` −0.61, `CYS` +0.89, `LYS` +1.04 pH units); run `scripts/colab_calibrate_charmm36m.sh` on CUDA for multi-ns $\pm 0.1$ pH unit polishing.
+   - `default_charmm36m_library()` and `default_amber14sb_library()` (`coulomb14_scale = 1/1.2`) ship with uncalibrated placeholders (`calibrated=False`).
 
 ---
 
 ## 5. Prioritized Next Workstreams
 
-1. **Workstream 1 — Final `CUDA` Verification & Benchmark on Google Colab / GCP**:
-   - Both `origin/main` and `origin/cphmd-aho2022` include the Pixi build workflow (`b0fbe2c`), CUDA `cph_df` `--use_fast_math` fix (`24810a5`), and PME FD step fix (`49ef21f`).
-   - Run `bash <(curl -fsSL https://raw.githubusercontent.com/spencercguo/openmm-constantph/main/scripts/colab_cuda_verify.sh)` (or `bash scripts/colab_cuda_verify.sh`) on a Colab/GCP CUDA GPU instance to confirm **67/67 passed** via `OMM_CPH_PLATFORMS=Reference,CPU,CUDA pixi run test`, optionally run `BUILD_TESTING=ON pixi run configure && pixi run build-openmm && pixi run ctest --test-dir openmm/build -R "CudaNonbonded|CudaPme"`, and record `CUDA` $O(1)$ scaling (`cuda_scaling_benchmark.json` $\to$ `docs/benchmark_cuda.json`).
+1. **Workstream 1 — Final `CUDA` Verification & Benchmark on Google Colab / GCP (Completed)**:
+   - Confirmed **67/67 passed** across `Reference`, `CPU`, and `CUDA` on Google Colab after `24810a5` + `49ef21f` (`230.34s`).
+   - Recorded `CUDA` $O(1)$ scaling in `docs/benchmark_cuda.json` (9,720 atoms, 2,000 steps + 200 warmup: `926.9 ns/day` fixed-charge vs. `644.4 ns/day` at `1` site to `575.6 ns/day` at `100` sites).
 2. **Workstream 2 — Optimize GPU base overhead (Completed in `04556c7`)**:
    - Guarded `phiBuffer` computation and `ATOMIC_ADD`s with `isTitratable` and warp-uniform `tileHasTitratable` across `nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}`, `coulombLennardJones.cc`, `pme.cc`, `pmeExclusions.cc`, and `ewald.cc`.
    - Registered `electrostaticPotential` with `addAutoclearBuffer` and replaced per-step full-system `computeParamsKernel`/`computeExclusionParamsKernel` with sparse titratable-only charge, exclusion, 1-4, and Ewald energy updates (`scatterTitratableCharges`, `updateTitratableExclusions`, `addConstantPHEwaldEnergy`, titratable-only `addSelfAndPlasmaPotentials`).
    - Reduced Metal overhead on 9,720 atoms from `+35.2–39.5%` to `+13.2–13.6%` (`1–10` sites) and `+24.9–25.2%` (`50–100` sites), and to `+1.8%` (`1` site) / `+6.9%` (`10` sites) on 18,090 atoms.
-3. **Workstream 3 — Production CHARMM36m + TIP3P Model-Compound Calibration**:
-   - Run `run_ti_calibration_1d` + `inverse_boltzmann_refinement_1d` (and `fit_multisite_calibration_polynomial` for 3-state `HIS`) on blocked `ACE-X-NH2` compounds + `BUF` in OpenMM CHARMM36m TIP3P (`ASP`, `GLU`, `HIS`, `LYS`, `TYR`, `CYS`).
-   - Save calibrated parameters to JSON via `save_parameter_library()` and verify model-compound $\text{p}K_a$ recovery within $\pm 0.1$ pH units.
-4. **Workstream 4 — Full Protein $\text{p}K_a$ Validation Benchmark**:
-   - Benchmark a multi-residue test protein (e.g., Cardiotoxin V, HEWL, or BBL) against experimental $\text{p}K_a$ values and Aho et al. (2022) / Buslaev et al. (2022).
-5. **Workstream 5 — Optional Extensions**:
-   - pH-REMD replica-exchange driver and Amber force-field parameter library (`amber14/tip3p.xml`). *(Note: `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` compatibility was already completed in `49d5f01`.)*
+3. **Workstream 3 — Production CHARMM36m + TIP3P Model-Compound Calibration (Initial Metal Calibration Complete; Ready for Multi-ns CUDA Polishing)**:
+   - Implemented `omm_cph/models.py` (`build_capped_amino_acid`, `build_buffer_calibration_box`), multisite TI + 2D simplex IBR (`generate_simplex_grid`, `run_ti_calibration_multisite`, `inverse_boltzmann_refinement_multisite`), buffer-coupled constrained TI, and `scripts/calibrate_charmm36m.py` + `scripts/colab_calibrate_charmm36m.sh`.
+   - Fixed swapped `HIS` tautomer reference $\text{p}K_a$ values (`HSD = 6.92`, `HSE = 6.53`).
+   - Completed Metal GPU calibration & initial validation for `BUF`, `ASP`, `GLU`, `LYS`, `TYR`, `CYS`, and 3-state `HIS` (`omm_cph/data/charmm36m_tip3p_calibrated.json`, `docs/calibration_charmm36m_report.json`).
+   - **Next**: Run `bash scripts/colab_calibrate_charmm36m.sh` on a Colab/GCP NVIDIA CUDA GPU (~1–2 hours at 600–1000 ns/day) for multi-ns TI (200 ps/window) + IBR (3×1 ns) + validation (2 ns/pH) to tighten all 6 model compounds to $\pm 0.1$ pH units.
+4. **Workstream 4 — Full Protein $\text{p}K_a$ Validation Benchmark (Driver Ready; Awaiting Multi-ns GPU Run)**:
+   - Implemented `scripts/benchmark_protein_pka.py` (Pixi task `pixi run benchmark-protein`) supporting Cardiotoxin V (`1CVO`), BBL (`1W4H`), and HEWL (`2LZT`) with built-in experimental $\text{p}K_a$ tables, automated protonated CHARMM36m preparation, pH-REMD or pH-series sampling, and RMSE/MAE reporting.
+   - **Next**: Run `pixi run benchmark-protein -- --benchmark cardiotoxinv --platform CUDA --mode remd` (and `bbl` / `hewl`) on CUDA GPU after multi-ns calibration polishing to establish the Aho et al. (2022) / Buslaev et al. (2022) accuracy baseline.
+5. **Workstream 5 — Speedup `CUDA` Implementation & Improve Scaling (including `NVIDIA/cuPotential`)**:
+   - Establish an accuracy baseline against Aho et al. (2022) benchmarks before and after kernel/backend changes.
+   - Profile and reduce the `CUDA` base overhead (`+43.8%` at 1 site to `+61.0%` at 100 sites on 9,720 atoms in `docs/benchmark_cuda.json` vs. fixed-charge MD at `926.9 ns/day`), e.g. via kernel fusion / CUDA graph capture / reducing per-step launch & synchronization overhead for `ConstantPHForce` + nonbonded/PME potential gather.
+   - Investigate integrating [`NVIDIA/cuPotential`](https://github.com/NVIDIA/cuPotential) (`nv-openmm-plugin`) for accelerated GPU electrostatics / bonded / nonbonded evaluation (2–3× end-to-end MD speedup on Turing–Blackwell GPUs) and wiring per-particle electrostatic potential $\phi_i = \partial V_{\text{elec}} / \partial q_i$ accumulation into `ConstantPHForce`.
+6. **Workstream 6 — Optional Extensions (pH-REMD & Amber14SB Completed)**:
+   - Implemented exact Metropolis pH-REMD (`omm_cph/remd.py`: `PHReplicaExchange`, `evaluate_ph_potential`, verified to $10^{-10}$ kJ/mol against `ConstantPHForce` and end-to-end across all platforms).
+   - Implemented Amber ff14SB RESP charge library (`default_amber14sb_library()` in `omm_cph/parameters.py` with automatic `coulomb14_scale = 1/1.2` propagation in `ConstantPHBuilder`). *(Optional future work: calibrate Amber ff14SB + TIP3P coefficients and test `HIP` on AMD hardware.)*
 
 ---
 

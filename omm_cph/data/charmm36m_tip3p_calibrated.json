@@ -1,0 +1,444 @@
+{
+  "forcefield_name": "CHARMM36m",
+  "coulomb14_scale": 1.0,
+  "buffer": {
+    "name": "BUF",
+    "mass": 12.011,
+    "q_min": -0.5,
+    "q_max": 0.5,
+    "sigma_nonwater": 0.35,
+    "epsilon_nonwater": 0.4,
+    "c12_nonwater": 5.406752812890621e-06,
+    "sigma_ot": 0.28253,
+    "epsilon_ot": 1.59548,
+    "sigma_ht": 0.145,
+    "epsilon_ht": 0.4,
+    "dvdl_coefficients": [
+      -219.61580237360616,
+      102.73288170703589,
+      473.3509280664504,
+      -1145.1524952973446,
+      496.7887030805171
+    ],
+    "calibrated": true
+  },
+  "residues": {
+    "ASP": {
+      "name": "ASP",
+      "atom_names": [
+        "CB",
+        "HB1",
+        "HB2",
+        "CG",
+        "OD1",
+        "OD2",
+        "HD2"
+      ],
+      "state0_charges": {
+        "CB": -0.21,
+        "HB1": 0.09,
+        "HB2": 0.09,
+        "CG": 0.75,
+        "OD1": -0.55,
+        "OD2": -0.61,
+        "HD2": 0.44
+      },
+      "states": [
+        {
+          "name": "ASP_deprot",
+          "charges": {
+            "CB": -0.28,
+            "HB1": 0.09,
+            "HB2": 0.09,
+            "CG": 0.62,
+            "OD1": -0.76,
+            "OD2": -0.76,
+            "HD2": 0.0
+          },
+          "reference_pka": 3.65,
+          "dvdl_coefficients": [
+            -328.5808512330457,
+            815.4883527373155,
+            -885.0760781847807,
+            441.92626609130525,
+            -664.5219252706617,
+            48.13326763807497
+          ]
+        }
+      ],
+      "residue_names": [
+        "ASP",
+        "ASPP",
+        "ASH"
+      ],
+      "default_barrier": 5.0,
+      "calibrated": true
+    },
+    "GLU": {
+      "name": "GLU",
+      "atom_names": [
+        "CG",
+        "HG1",
+        "HG2",
+        "CD",
+        "OE1",
+        "OE2",
+        "HE2"
+      ],
+      "state0_charges": {
+        "CG": -0.21,
+        "HG1": 0.09,
+        "HG2": 0.09,
+        "CD": 0.75,
+        "OE1": -0.55,
+        "OE2": -0.61,
+        "HE2": 0.44
+      },
+      "states": [
+        {
+          "name": "GLU_deprot",
+          "charges": {
+            "CG": -0.28,
+            "HG1": 0.09,
+            "HG2": 0.09,
+            "CD": 0.62,
+            "OE1": -0.76,
+            "OE2": -0.76,
+            "HE2": 0.0
+          },
+          "reference_pka": 4.25,
+          "dvdl_coefficients": [
+            811.2825885573204,
+            -2337.196158037005,
+            2322.3605194877664,
+            -975.1789385073621,
+            -421.23801190043224,
+            18.137216151198892
+          ]
+        }
+      ],
+      "residue_names": [
+        "GLU",
+        "GLUP",
+        "GLUH",
+        "GLH"
+      ],
+      "default_barrier": 5.0,
+      "calibrated": true
+    },
+    "HIS": {
+      "name": "HIS",
+      "atom_names": [
+        "CB",
+        "HB1",
+        "HB2",
+        "CG",
+        "ND1",
+        "HD1",
+        "CE1",
+        "HE1",
+        "NE2",
+        "HE2",
+        "CD2",
+        "HD2"
+      ],
+      "state0_charges": {
+        "CB": 0.0,
+        "HB1": 0.0,
+        "HB2": 0.0,
+        "CG": 0.0,
+        "ND1": 0.0,
+        "HD1": 0.0,
+        "CE1": 0.0,
+        "HE1": 0.0,
+        "NE2": 0.0,
+        "HE2": 0.0,
+        "CD2": 0.0,
+        "HD2": 0.0
+      },
+      "states": [
+        {
+          "name": "HSP",
+          "charges": {
+            "CB": -0.05,
+            "HB1": 0.09,
+            "HB2": 0.09,
+            "CG": 0.19,
+            "ND1": -0.51,
+            "HD1": 0.44,
+            "CE1": 0.32,
+            "HE1": 0.18,
+            "NE2": -0.51,
+            "HE2": 0.44,
+            "CD2": 0.19,
+            "HD2": 0.13
+          },
+          "reference_pka": null,
+          "dvdl_coefficients": [
+            -322.535903660036,
+            -1091.0368047411234,
+            -881.9026503525855,
+            -225.56186858133458,
+            651.6979379578281,
+            1274.3507716711324,
+            493.1816186047441,
+            -790.6595110866358,
+            -496.2993391016521,
+            320.1411837509041
+          ]
+        },
+        {
+          "name": "HSD",
+          "charges": {
+            "CB": -0.09,
+            "HB1": 0.09,
+            "HB2": 0.09,
+            "CG": -0.05,
+            "ND1": -0.36,
+            "HD1": 0.32,
+            "CE1": 0.25,
+            "HE1": 0.13,
+            "NE2": -0.7,
+            "HE2": 0.0,
+            "CD2": 0.22,
+            "HD2": 0.1
+          },
+          "reference_pka": 6.92,
+          "dvdl_coefficients": [
+            -363.6789349137079,
+            -881.9026503525855,
+            -676.6856057440036,
+            -395.06398675978113,
+            637.1753858355662,
+            986.3632372094881,
+            575.8622394499258,
+            -496.2993391016521,
+            -618.6343279526362,
+            277.67020222610694
+          ]
+        },
+        {
+          "name": "HSE",
+          "charges": {
+            "CB": -0.08,
+            "HB1": 0.09,
+            "HB2": 0.09,
+            "CG": 0.22,
+            "ND1": -0.7,
+            "HD1": 0.0,
+            "CE1": 0.25,
+            "HE1": 0.13,
+            "NE2": -0.36,
+            "HE2": 0.32,
+            "CD2": -0.05,
+            "HD2": 0.09
+          },
+          "reference_pka": 6.53,
+          "dvdl_coefficients": [
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0,
+            0.0
+          ]
+        }
+      ],
+      "residue_names": [
+        "HIS",
+        "HSP",
+        "HSD",
+        "HSE",
+        "HIP",
+        "HID",
+        "HIE"
+      ],
+      "default_barrier": 5.0,
+      "calibrated": true
+    },
+    "LYS": {
+      "name": "LYS",
+      "atom_names": [
+        "CE",
+        "HE1",
+        "HE2",
+        "NZ",
+        "HZ1",
+        "HZ2",
+        "HZ3"
+      ],
+      "state0_charges": {
+        "CE": 0.21,
+        "HE1": 0.05,
+        "HE2": 0.05,
+        "NZ": -0.3,
+        "HZ1": 0.33,
+        "HZ2": 0.33,
+        "HZ3": 0.33
+      },
+      "states": [
+        {
+          "name": "LYS_deprot",
+          "charges": {
+            "CE": 0.13,
+            "HE1": 0.075,
+            "HE2": 0.075,
+            "NZ": -0.96,
+            "HZ1": 0.34,
+            "HZ2": 0.34,
+            "HZ3": 0.0
+          },
+          "reference_pka": 10.4,
+          "dvdl_coefficients": [
+            422.60646151746687,
+            -2037.104388413558,
+            2292.1807085715527,
+            -893.6968208751841,
+            -570.9636490510333,
+            521.1027723628337
+          ]
+        }
+      ],
+      "residue_names": [
+        "LYS",
+        "LSN",
+        "LYN"
+      ],
+      "default_barrier": 5.0,
+      "calibrated": true
+    },
+    "TYR": {
+      "name": "TYR",
+      "atom_names": [
+        "CG",
+        "CD1",
+        "HD1",
+        "CE1",
+        "HE1",
+        "CD2",
+        "HD2",
+        "CE2",
+        "HE2",
+        "CZ",
+        "OH",
+        "HH"
+      ],
+      "state0_charges": {
+        "CG": 0.0,
+        "CD1": -0.115,
+        "HD1": 0.115,
+        "CE1": -0.115,
+        "HE1": 0.115,
+        "CD2": -0.115,
+        "HD2": 0.115,
+        "CE2": -0.115,
+        "HE2": 0.115,
+        "CZ": 0.11,
+        "OH": -0.54,
+        "HH": 0.43
+      },
+      "states": [
+        {
+          "name": "TYR_deprot",
+          "charges": {
+            "CG": -0.14,
+            "CD1": -0.14,
+            "HD1": 0.09,
+            "CE1": -0.22,
+            "HE1": 0.1,
+            "CD2": -0.14,
+            "HD2": 0.09,
+            "CE2": -0.22,
+            "HE2": 0.1,
+            "CZ": 0.24,
+            "OH": -0.76,
+            "HH": 0.0
+          },
+          "reference_pka": 9.8,
+          "dvdl_coefficients": [
+            1000.7191516666761,
+            -2328.238152868458,
+            1735.9689466802902,
+            -479.3600085551683,
+            -353.50823816881774,
+            -99.26403895672723
+          ]
+        }
+      ],
+      "residue_names": [
+        "TYR",
+        "TYM",
+        "TYD"
+      ],
+      "default_barrier": 5.0,
+      "calibrated": true
+    },
+    "CYS": {
+      "name": "CYS",
+      "atom_names": [
+        "CB",
+        "HB1",
+        "HB2",
+        "SG",
+        "HG1"
+      ],
+      "state0_charges": {
+        "CB": -0.11,
+        "HB1": 0.09,
+        "HB2": 0.09,
+        "SG": -0.23,
+        "HG1": 0.16
+      },
+      "states": [
+        {
+          "name": "CYS_deprot",
+          "charges": {
+            "CB": -0.38,
+            "HB1": 0.09,
+            "HB2": 0.09,
+            "SG": -0.8,
+            "HG1": 0.0
+          },
+          "reference_pka": 8.55,
+          "dvdl_coefficients": [
+            -1132.141092943672,
+            2995.695137240462,
+            -2716.8573544573233,
+            884.265289193648,
+            -710.6465268044608,
+            -18.235883519334436
+          ]
+        }
+      ],
+      "residue_names": [
+        "CYS",
+        "CYM",
+        "CYSD",
+        "CYH"
+      ],
+      "default_barrier": 5.0,
+      "calibrated": true
+    }
+  },
+  "metadata": {
+    "forcefield": [
+      "charmm36.xml",
+      "charmm36/water.xml"
+    ],
+    "water_model": "tip3p",
+    "cap": "CT3",
+    "box_nm": 3.0,
+    "nonbonded_cutoff_nm": 1.2,
+    "switch_distance_nm": 1.0,
+    "ewald_error_tolerance": 0.0005,
+    "temperature_k": 300.0,
+    "dt_ps": 0.002,
+    "n_buffers": 4,
+    "carboxyl_barrier_kj": 2.0,
+    "platform": "Metal"
+  }
+}
