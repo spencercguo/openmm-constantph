@@ -679,7 +679,16 @@ def inverse_boltzmann_refinement_1d(
     probs = counts[mask].astype(np.float64) / float(np.sum(counts[mask]))
     delta_v = -kT * np.log(probs)
     if subtract_dwp_walls:
-        delta_v = delta_v - _dwp_barrier0_potential(centers[mask])
+        # Bin-averaged Boltzmann DWP wall potential: -kT ln( (1/dx) int_{bin} exp(-V_dwp(x)/kT) dx )
+        # Eliminates discretization bias in edge bins where the barrier=0 confining walls rise steeply.
+        quad_u = np.array([0.1, 0.3, 0.5, 0.7, 0.9], dtype=np.float64)
+        lo_edges = edges[:-1][mask][:, np.newaxis]
+        hi_edges = edges[1:][mask][:, np.newaxis]
+        x_quad = lo_edges + (hi_edges - lo_edges) * quad_u[np.newaxis, :]
+        v_quad = _dwp_barrier0_potential(x_quad)
+        v_min = np.min(v_quad, axis=1, keepdims=True)
+        v_bin_avg = v_min[:, 0] - kT * np.log(np.mean(np.exp(-(v_quad - v_min) / kT), axis=1))
+        delta_v = delta_v - v_bin_avg
     delta_v = delta_v - np.min(delta_v)
     flatness_error = float(np.max(delta_v) - np.min(delta_v))
 

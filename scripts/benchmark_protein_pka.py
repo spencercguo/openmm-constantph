@@ -46,8 +46,8 @@ BENCHMARK_PROTEINS: Dict[str, Dict[str, Any]] = {
         "experimental_pka": {
             "HIS4": 5.4,
             "GLU17": 4.0,
-            "ASP42": 2.3,  # experimental < 2.3
-            "ASP59": 3.0,
+            "ASP42": 3.2,
+            "ASP59": 2.3,  # experimental <= 2.3 (salt bridge with LYS2)
         },
     },
     "bbl": {

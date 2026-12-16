@@ -667,7 +667,22 @@ def validate_model_compound(
     builder.add_buffer_particles(
         mod, mod.positions, system, nb, n_buffers=n_buffers, use_buslaev_water_lj=True
     )
-    cph, _ = builder.build_constant_ph_force(system, mod.topology, nb, coulomb14_scale=1.0)
+    cph, sites = builder.build_constant_ph_force(system, mod.topology, nb, coulomb14_scale=1.0)
+    lam_buf_at_zero = float(sites[1].initial_lambdas[0])
+    buf = lib.buffer
+    if is_his:
+        # HIS: HSP (+1) -> HSD/HSE (0); neutral midpoint (1/3, 1/3, 1/3) has net charge +1/3
+        his_mid_q_delta = (1.0 / 3.0) - 1.0  # -2/3 relative to state0 (HSP=+1)
+        mid_lams = [
+            1.0 / 3.0,
+            1.0 / 3.0,
+            1.0 / 3.0,
+            lam_buf_at_zero - his_mid_q_delta / (float(n_buffers) * buf.delta_q),
+        ]
+    else:
+        delta_q_site = float(res_type.delta_charges()[0])
+        buf_slope = -delta_q_site / (float(n_buffers) * buf.delta_q)
+        mid_lams = [0.5, lam_buf_at_zero + 0.5 * buf_slope]
 
     integrator = _make_integrator(temperature, dt_ps)
     cph_sim = ConstantPHSimulation(
@@ -688,6 +703,11 @@ def validate_model_compound(
 
     for ph in ph_values:
         cph_sim.set_pH(ph)
+        # Reset lambda to charge-neutral midpoint & redraw velocities so slow basin memory
+        # from the previous pH window does not bias the next pH point.
+        cph.setLambdas(cph_sim.context, mid_lams)
+        cph.setLambdaVelocities(cph_sim.context, [0.0] * len(mid_lams))
+        cph_sim.context.setVelocitiesToTemperature(float(temperature) * unit.kelvin)
         traj = _collect_free_lambda_samples(
             cph_sim,
             equil_steps=val_equil_steps,
@@ -780,6 +800,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--carboxyl-barrier-kj", type=float, default=2.0, help="Per-torsion lowered carboxyl C-O-H barrier (default 2.0 kJ/mol -> 8 kJ/mol total across 2 in-phase torsions).")
     parser.add_argument("--skip-validation", action="store_true", help="Skip pKa validation runs.")
     parser.add_argument("--validate-only", action="store_true", help="Skip calibration and only validate --input-lib.")
+    parser.add_argument(
+        "--resume",
+        action="store_true",
+        help="Skip residues already recorded in --report-json (calibration and/or validation).",
+    )
     parser.add_argument("--input-lib", type=Path, default=None, help="Existing parameter library JSON to resume/update.")
     parser.add_argument(
         "--output-lib",
@@ -833,27 +858,33 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if not args.validate_only:
         if "BUF" in targets:
-            report["calibration"]["BUF"] = calibrate_buffer(
-                lib=lib,
-                platform=platform,
-                box_nm=args.box_nm,
-                cutoff_nm=args.cutoff_nm,
-                switch_nm=args.switch_nm,
-                temperature=args.temperature,
-                dt_ps=args.dt_ps,
-                ti_equil_steps=args.ti_equil_steps,
-                ti_prod_steps=args.ti_prod_steps,
-                sample_interval=args.sample_interval,
-                degree=args.degree_buf,
-                use_barostat=use_barostat,
-                npt_equil_steps=args.npt_equil_steps,
-            )
-            save_parameter_library(lib, args.output_lib)
-            args.report_json.parent.mkdir(parents=True, exist_ok=True)
-            args.report_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
+            if args.resume and "BUF" in report["calibration"]:
+                print("Skipping BUF calibration (--resume: already in report).", flush=True)
+            else:
+                report["calibration"]["BUF"] = calibrate_buffer(
+                    lib=lib,
+                    platform=platform,
+                    box_nm=args.box_nm,
+                    cutoff_nm=args.cutoff_nm,
+                    switch_nm=args.switch_nm,
+                    temperature=args.temperature,
+                    dt_ps=args.dt_ps,
+                    ti_equil_steps=args.ti_equil_steps,
+                    ti_prod_steps=args.ti_prod_steps,
+                    sample_interval=args.sample_interval,
+                    degree=args.degree_buf,
+                    use_barostat=use_barostat,
+                    npt_equil_steps=args.npt_equil_steps,
+                )
+                save_parameter_library(lib, args.output_lib)
+                args.report_json.parent.mkdir(parents=True, exist_ok=True)
+                args.report_json.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
 
         for rname in targets:
             if rname == "BUF":
+                continue
+            if args.resume and rname in report["calibration"]:
+                print(f"Skipping {rname} calibration (--resume: already in report).", flush=True)
                 continue
             if rname == "HIS":
                 report["calibration"]["HIS"] = calibrate_his_multisite(
@@ -909,6 +940,9 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     if not args.skip_validation:
         for rname in targets:
             if rname == "BUF":
+                continue
+            if args.resume and rname in report["validation"]:
+                print(f"Skipping {rname} validation (--resume: already in report).", flush=True)
                 continue
             report["validation"][rname] = validate_model_compound(
                 res_name=rname,
