@@ -740,28 +740,81 @@ def inverse_boltzmann_refinement_multisite(
             f"Expected {num_states} coefficient lists, got {len(current_coeffs_per_state)}"
         )
 
-    indep_samples = arr[:, :n_indep]
-    hist_range = [lambda_bounds] * n_indep
-    counts, edges = np.histogramdd(indep_samples, bins=n_bins_per_axis, range=hist_range)
-    axis_centers = [0.5 * (e[:-1] + e[1:]) for e in edges]
-    axis_lo = [e[:-1] for e in edges]
-    axis_hi = [e[1:] for e in edges]
-    mesh = np.meshgrid(*axis_centers, indexing="ij")
-    lo_mesh = np.meshgrid(*axis_lo, indexing="ij")
-    hi_mesh = np.meshgrid(*axis_hi, indexing="ij")
-    centers = np.column_stack([m.ravel() for m in mesh])
-    lo_corners = np.column_stack([m.ravel() for m in lo_mesh])
-    hi_corners = np.column_stack([m.ravel() for m in hi_mesh])
-    flat_counts = counts.ravel()
+    if num_states == 3:
+        # Exact permutation-symmetric equal-area barycentric triangle binning on the 2-simplex.
+        # Every one of the M^2 triangles (M(M+1)/2 "up" + M(M-1)/2 "down") has identical area
+        # and all three corners (1,0,0), (0,1,0), (0,0,1) are included symmetrically.
+        lo = float(lambda_bounds[0])
+        scale = 1.0 - 3.0 * lo
+        if scale <= 0.0:
+            raise ValueError(f"Invalid lambda_bounds {lambda_bounds} for 3-state simplex")
+        in_bounds = np.all(arr >= lo, axis=1) & np.all(arr <= 1.0 - 2.0 * lo, axis=1)
+        u = (arr[in_bounds] - lo) / scale
+        u_sum = np.sum(u, axis=1, keepdims=True)
+        u = u / np.where(u_sum > 0.0, u_sum, 1.0)
 
-    # Keep only full hypercube bins completely inside the simplex support so
-    # diagonal boundary bins do not suffer partial-volume histogram bias.
-    in_simplex = (
-        np.all(lo_corners >= lambda_bounds[0] - 1e-12, axis=1)
-        & np.all(hi_corners <= lambda_bounds[1] + 1e-12, axis=1)
-        & (1.0 - np.sum(hi_corners, axis=1) >= lambda_bounds[0] - 1e-12)
-        & (1.0 - np.sum(lo_corners, axis=1) <= lambda_bounds[1] + 1e-12)
-    )
+        m = int(n_bins_per_axis)
+        ijk = np.floor(u * m).astype(np.int64)
+        ijk = np.clip(ijk, 0, m - 1)
+        # Handle exact grid-vertex points where i + j + k == m by shifting into the adjacent up-triangle
+        over = np.sum(ijk, axis=1) >= m
+        if np.any(over):
+            max_col = np.argmax(ijk[over], axis=1)
+            ijk[over, max_col] -= 1
+
+        tri_counts: Dict[Tuple[int, int, int], int] = {}
+        for i_val, j_val, k_val in ijk:
+            key = (int(i_val), int(j_val), int(k_val))
+            tri_counts[key] = tri_counts.get(key, 0) + 1
+
+        centers_list: List[List[float]] = []
+        counts_list: List[int] = []
+        # Enumerate all M^2 congruent triangles
+        for i_val in range(m):
+            for j_val in range(m - i_val):
+                # Up triangle: i + j + k = m - 1
+                k_up = (m - 1) - i_val - j_val
+                c_up = tri_counts.get((i_val, j_val, k_up), 0)
+                u0 = (i_val + 1.0 / 3.0) / m
+                u1 = (j_val + 1.0 / 3.0) / m
+                centers_list.append([lo + scale * u0, lo + scale * u1])
+                counts_list.append(c_up)
+                # Down triangle: i + j + k = m - 2
+                k_dn = (m - 2) - i_val - j_val
+                if k_dn >= 0:
+                    c_dn = tri_counts.get((i_val, j_val, k_dn), 0)
+                    u0_d = (i_val + 2.0 / 3.0) / m
+                    u1_d = (j_val + 2.0 / 3.0) / m
+                    centers_list.append([lo + scale * u0_d, lo + scale * u1_d])
+                    counts_list.append(c_dn)
+
+        centers = np.asarray(centers_list, dtype=np.float64)
+        flat_counts = np.asarray(counts_list, dtype=np.float64)
+        in_simplex = np.ones(flat_counts.shape[0], dtype=bool)
+    else:
+        indep_samples = arr[:, :n_indep]
+        hist_range = [lambda_bounds] * n_indep
+        counts, edges = np.histogramdd(indep_samples, bins=n_bins_per_axis, range=hist_range)
+        axis_centers = [0.5 * (e[:-1] + e[1:]) for e in edges]
+        axis_lo = [e[:-1] for e in edges]
+        axis_hi = [e[1:] for e in edges]
+        mesh = np.meshgrid(*axis_centers, indexing="ij")
+        lo_mesh = np.meshgrid(*axis_lo, indexing="ij")
+        hi_mesh = np.meshgrid(*axis_hi, indexing="ij")
+        centers = np.column_stack([m.ravel() for m in mesh])
+        lo_corners = np.column_stack([m.ravel() for m in lo_mesh])
+        hi_corners = np.column_stack([m.ravel() for m in hi_mesh])
+        flat_counts = counts.ravel()
+
+        # Keep only full hypercube bins completely inside the simplex support so
+        # diagonal boundary bins do not suffer partial-volume histogram bias.
+        in_simplex = (
+            np.all(lo_corners >= lambda_bounds[0] - 1e-12, axis=1)
+            & np.all(hi_corners <= lambda_bounds[1] + 1e-12, axis=1)
+            & (1.0 - np.sum(hi_corners, axis=1) >= lambda_bounds[0] - 1e-12)
+            & (1.0 - np.sum(lo_corners, axis=1) <= lambda_bounds[1] + 1e-12)
+        )
+
     pot_degree = max_degree + 1
     pot_exps = all_monomial_exponents(n_indep, pot_degree)
     n_pot = len(pot_exps)
@@ -802,32 +855,48 @@ def inverse_boltzmann_refinement_multisite(
     deriv_exps = all_monomial_exponents(n_indep, max_degree)
     n_deriv = len(deriv_exps)
 
+    # Determine output degree (preserves higher-degree TI coefficients when max_degree < curr_deg)
+    def _infer_degree(length: int) -> int:
+        if length <= 1:
+            return 0
+        deg = 0
+        while len(all_monomial_exponents(n_indep, deg)) < length:
+            deg += 1
+        if len(all_monomial_exponents(n_indep, deg)) != length:
+            raise ValueError(
+                f"Coefficient length {length} does not match any multisite polynomial degree for n_indep={n_indep}"
+            )
+        return deg
+
+    max_curr_deg = 0
+    for k in range(n_indep):
+        curr_k = np.asarray(current_coeffs_per_state[k], dtype=np.float64)
+        if not (curr_k.size == 1 and curr_k[0] == 0.0):
+            max_curr_deg = max(max_curr_deg, _infer_degree(int(curr_k.size)))
+    out_degree = max(max_degree, max_curr_deg)
+    out_exps = all_monomial_exponents(n_indep, out_degree)
+    n_out = len(out_exps)
+
     updated_per_state: List[List[float]] = []
     for k in range(n_indep):
-        dc = np.zeros(n_deriv, dtype=np.float64)
-        for d_idx, dexp in enumerate(deriv_exps):
+        dc_map: Dict[Tuple[int, ...], float] = {}
+        for dexp in deriv_exps:
             pexp = list(dexp)
             pexp[k] += 1
             p_idx = exp_to_idx[tuple(pexp)]
-            dc[d_idx] = float(pexp[k] * w_coeffs[p_idx])
+            dc_map[dexp] = float(pexp[k] * w_coeffs[p_idx])
 
         curr = np.asarray(current_coeffs_per_state[k], dtype=np.float64)
-        if curr.size != n_deriv:
-            if curr.size == 1 and curr[0] == 0.0:
-                curr = np.zeros(n_deriv, dtype=np.float64)
-            else:
-                # Pad lower-degree current coefficients into higher-degree basis
-                old_deg = 0
-                while len(all_monomial_exponents(n_indep, old_deg)) < curr.size:
-                    old_deg += 1
-                old_exps = all_monomial_exponents(n_indep, old_deg)
-                if len(old_exps) != curr.size:
-                    raise ValueError(
-                        f"Cannot map current_coeffs_per_state[{k}] of length {curr.size} into degree {max_degree}"
-                    )
-                old_map = {e: float(c) for e, c in zip(old_exps, curr)}
-                curr = np.asarray([old_map.get(e, 0.0) for e in deriv_exps], dtype=np.float64)
-        updated_per_state.append([float(v) for v in (curr + float(damping) * dc)])
+        if curr.size == 1 and curr[0] == 0.0:
+            curr_map: Dict[Tuple[int, ...], float] = {}
+        else:
+            old_deg = _infer_degree(int(curr.size))
+            old_exps = all_monomial_exponents(n_indep, old_deg)
+            curr_map = {e: float(c) for e, c in zip(old_exps, curr)}
 
-    updated_per_state.append([0.0] * n_deriv)
+        updated_per_state.append(
+            [float(curr_map.get(e, 0.0) + float(damping) * dc_map.get(e, 0.0)) for e in out_exps]
+        )
+
+    updated_per_state.append([0.0] * n_out)
     return updated_per_state, flatness_error

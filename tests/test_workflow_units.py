@@ -866,3 +866,93 @@ def test_ph_replica_exchange_detailed_balance_and_demux(tmp_path):
     s_vals = [compute_protonation_fraction(res.trajectories_by_ph[ph][:, 0]).deprot_fraction for ph in pH_ladder]
     expected = [henderson_hasselbalch(ph, 4.0) for ph in pH_ladder]
     np.testing.assert_allclose(s_vals, expected, atol=0.06)
+
+
+def test_multisite_ibr_barycentric_symmetry_and_degree_preservation():
+    """Verify 3-state barycentric IBR treats all 3 corners symmetrically and preserves higher-degree TI terms."""
+    rng = np.random.default_rng(123)
+    # Uniform samples over the 2-simplex: Dirichlet(1, 1, 1)
+    samples = rng.dirichlet([1.0, 1.0, 1.0], size=120000)
+
+    # Start with degree-3 TI coefficients (10 terms) and refine with lower max_degree=2
+    ti_c0 = [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0]
+    ti_c1 = [-1.0, -2.0, -3.0, -4.0, -5.0, -6.0, -7.0, -8.0, -9.0, -10.0]
+    ti_c2 = [0.0] * 10
+    updated, flatness = inverse_boltzmann_refinement_multisite(
+        lambda_samples=samples,
+        temperature=300.0,
+        current_coeffs_per_state=[ti_c0, ti_c1, ti_c2],
+        max_degree=2,
+        n_bins_per_axis=10,
+        damping=0.5,
+        min_counts=10,
+        subtract_dwp_walls=False,
+        lambda_bounds=(0.0, 1.0),
+    )
+    # Degree-3 output shape preserved (10 terms) and degree-3 leading terms untouched
+    assert len(updated[0]) == 10 and len(updated[1]) == 10 and len(updated[2]) == 10
+    np.testing.assert_allclose(updated[0][:4], ti_c0[:4], atol=1e-12)
+    np.testing.assert_allclose(updated[1][:4], ti_c1[:4], atol=1e-12)
+    assert all(v == 0.0 for v in updated[2])
+    # Flat uniform simplex should have small flatness error and near-zero residual derivative across the simplex
+    assert flatness < 0.8
+    grid = generate_simplex_grid(num_states=3, step=0.1)
+    B = multisite_basis_matrix(grid, max_degree=3, num_states=3)
+    dv0_diff = B @ (np.asarray(updated[0]) - np.asarray(ti_c0))
+    dv1_diff = B @ (np.asarray(updated[1]) - np.asarray(ti_c1))
+    assert float(np.sqrt(np.mean(dv0_diff ** 2))) < 0.25
+    assert float(np.sqrt(np.mean(dv1_diff ** 2))) < 0.25
+
+    # Exact permutation symmetry: permuting (l0, l1, l2) -> (l1, l2, l0) gives identical flatness to 1e-12
+    _, flatness_perm = inverse_boltzmann_refinement_multisite(
+        lambda_samples=samples[:, [1, 2, 0]],
+        temperature=300.0,
+        current_coeffs_per_state=[[0.0], [0.0], [0.0]],
+        max_degree=2,
+        n_bins_per_axis=10,
+        damping=0.5,
+        min_counts=10,
+        subtract_dwp_walls=False,
+        lambda_bounds=(0.0, 1.0),
+    )
+    assert flatness_perm == pytest.approx(flatness, abs=1e-12)
+
+
+def test_builder_pdb_v3_atom_aliasing_and_default_his_barrier():
+    """Verify ConstantPHBuilder maps PDB v3/OpenMM Modeller H names and uses HIS default_barrier=2.5."""
+    @dataclass
+    class _MockRes:
+        index: int
+        name: str
+        id: str
+        _atoms: list
+        chain: object = None
+
+        def atoms(self):
+            return self._atoms
+
+    topo = SimpleNamespace(bonds=lambda: [])
+    builder = ConstantPHBuilder(pH=7.0)
+
+    # PDB v3 naming produced by OpenMM Modeller.addHydrogens: HB2/HB3, HG2/HG3, HE2/HE3, HG
+    asp = _MockRes(0, "ASP", "1", [_MockAtom(i, n) for i, n in enumerate(["CB", "HB2", "HB3", "CG", "OD1", "OD2", "HD2"])])
+    glu = _MockRes(1, "GLU", "2", [_MockAtom(10 + i, n) for i, n in enumerate(["CG", "HG2", "HG3", "CD", "OE1", "OE2", "HE2"])])
+    his = _MockRes(2, "HIS", "3", [_MockAtom(20 + i, n) for i, n in enumerate(["CB", "HB2", "HB3", "CG", "ND1", "HD1", "CE1", "HE1", "NE2", "HE2", "CD2", "HD2"])])
+    lys = _MockRes(3, "LYS", "4", [_MockAtom(40 + i, n) for i, n in enumerate(["CE", "HE2", "HE3", "NZ", "HZ1", "HZ2", "HZ3"])])
+    cys = _MockRes(4, "CYS", "5", [_MockAtom(50 + i, n) for i, n in enumerate(["CB", "HB2", "HB3", "SG", "HG"])])
+
+    s_asp = builder.register_site_from_residue(topo, asp)
+    s_glu = builder.register_site_from_residue(topo, glu)
+    s_his = builder.register_site_from_residue(topo, his)
+    s_lys = builder.register_site_from_residue(topo, lys)
+    s_cys = builder.register_site_from_residue(topo, cys)
+
+    assert s_asp.atom_names == ["CB", "HB2", "HB3", "CG", "OD1", "OD2", "HD2"]
+    assert s_glu.atom_names == ["CG", "HG2", "HG3", "CD", "OE1", "OE2", "HE2"]
+    assert s_lys.atom_names == ["CE", "HE2", "HE3", "NZ", "HZ1", "HZ2", "HZ3"]
+    assert s_cys.atom_names == ["CB", "HB2", "HB3", "SG", "HG"]
+    assert s_asp.barrier == pytest.approx(5.0)
+    assert s_his.barrier == pytest.approx(2.5)
+    # Ensure no duplicate particle index mapping in any site
+    for s in (s_asp, s_glu, s_his, s_lys, s_cys):
+        assert len(set(s.particle_indices)) == len(s.particle_indices)

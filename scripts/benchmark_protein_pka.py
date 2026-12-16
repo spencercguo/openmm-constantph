@@ -167,7 +167,7 @@ def _prepare_protonated_protein(
         model="tip3p",
         padding=float(padding_nm) * unit.nanometer,
         ionicStrength=float(ionic_strength_molar) * unit.molar,
-        neutralize=False,
+        neutralize=True,
     )
     system = ff.createSystem(
         modeller.topology,
@@ -233,8 +233,10 @@ def _build_protein_cph_sim(
             continue
         if canon == "CYS" and res.index in disulfide_res:
             continue
+        res_type = lib.resolve_residue_type(canon)
+        eff_barrier = (0.5 * barrier_kj) if res_type.is_multisite else barrier_kj
         builder.register_site_from_residue(
-            modeller.topology, res, type_name=canon, barrier=barrier_kj
+            modeller.topology, res, type_name=canon, barrier=eff_barrier
         )
 
     builder.lower_carboxyl_dihedral_barriers(
@@ -353,8 +355,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             )
             if idx == 0:
                 sites_ref = sites
+                n_tit = sum(1 for s in sites if not s.is_buffer)
+                n_buf = sum(s.buffer_multiplier for s in sites if s.is_buffer)
+                print(
+                    f"Registered {n_tit} titratable sites + {n_buf} BUF particles; "
+                    f"equilibrating {len(ph_values)} replicas...",
+                    flush=True,
+                )
             sim.minimize(maxIterations=500)
             sim.equilibrate(steps=args.equil_steps, freeze_lambda=True, temperature=args.temperature)
+            print(f"  Replica {idx + 1}/{len(ph_values)} (pH={ph:.2f}) equilibrated.", flush=True)
             replicas.append(sim)
 
         remd = PHReplicaExchange(replicas=replicas, pH_values=ph_values, temperature=args.temperature, seed=42)
@@ -363,6 +373,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             steps_per_cycle=args.steps_per_cycle,
             equilibration_cycles=args.remd_equil_cycles,
             output_dir=args.output_dir,
+            progress_interval=max(1, min(100, args.remd_cycles // 10)),
+            save_interval=max(1, min(200, args.remd_cycles // 5)),
         )
         trajs_by_ph = remd_res.trajectories_by_ph
         print(f"pH-REMD acceptance rates: {np.round(remd_res.acceptance_rates, 3).tolist()}", flush=True)
@@ -405,7 +417,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             coord_offset += n_coords
             continue
         res = res_by_index[site.residue_index]
-        label = f"{site.type_name}{res.id}"
+        label = f"{site.type_name}{str(res.id).strip()}"
 
         s_list, err_list = [], []
         for ph in ph_values:
@@ -413,31 +425,60 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             if n_coords == 1:
                 pr = compute_protonation_fraction(arr[:, 0])
                 s_list.append(float(pr.deprot_fraction))
-                err_list.append(max(float(pr.deprot_stderr), 0.01))
+                err_list.append(float(pr.deprot_stderr))
             else:
                 mp = compute_multisite_populations(arr)
                 s_list.append(float(1.0 - mp.populations[0]))
-                err_list.append(max(float(mp.stderrs[0]), 0.01))
+                err_list.append(float(mp.stderrs[0]))
 
-        fit = fit_titration_curve(ph_values, s_list, stderrs=err_list, fix_hill_n=False)
+        # Use unweighted HH/Hill fits so zero-transition endpoints (stderr=0) do not dominate
+        fit = None
+        try:
+            fit = fit_titration_curve(ph_values, s_list, stderrs=None, fix_hill_n=False)
+        except Exception:
+            try:
+                fit = fit_titration_curve(ph_values, s_list, stderrs=None, fix_hill_n=True)
+            except Exception:
+                fit = None
+
         exp_val = exp_pka.get(label)
-        err_val = (float(fit.pka) - exp_val) if exp_val is not None else None
-        if err_val is not None:
-            errors.append(err_val)
+        if fit is not None and math.isfinite(fit.pka):
+            pka_val = float(fit.pka)
+            pka_se = float(fit.pka_stderr)
+            hill_n = float(fit.hill_n)
+            r_sq = float(fit.r_squared)
+            err_val = (pka_val - exp_val) if exp_val is not None else None
+            if err_val is not None:
+                errors.append(err_val)
+            pka_str = f"{pka_val:.2f}"
+            se_str = f"{pka_se:.2f}"
+            hill_str = f"{hill_n:.2f}"
+            err_str = f"{err_val:+.2f}" if err_val is not None else "—"
+        else:
+            pka_val = float("nan")
+            pka_se = float("nan")
+            hill_n = float("nan")
+            r_sq = float("nan")
+            err_val = None
+            pka_str = "N/A"
+            se_str = "N/A"
+            hill_str = "N/A"
+            err_str = "—"
+
         exp_str = f"{exp_val:.2f}" if exp_val is not None else "—"
-        err_str = f"{err_val:+.2f}" if err_val is not None else "—"
         print(
-            f"| {label} | {site.type_name} | {fit.pka:.2f} | {fit.pka_stderr:.2f} | "
-            f"{fit.hill_n:.2f} | {exp_str} | {err_str} |",
+            f"| {label} | {site.type_name} | {pka_str} | {se_str} | "
+            f"{hill_str} | {exp_str} | {err_str} |",
             flush=True,
         )
         site_reports[label] = {
             "type": site.type_name,
-            "pka": float(fit.pka),
-            "pka_stderr": float(fit.pka_stderr),
-            "hill_n": float(fit.hill_n),
-            "r_squared": float(fit.r_squared),
+            "pka": pka_val if math.isfinite(pka_val) else None,
+            "pka_stderr": pka_se if math.isfinite(pka_se) else None,
+            "hill_n": hill_n if math.isfinite(hill_n) else None,
+            "r_squared": r_sq if math.isfinite(r_sq) else None,
             "deprot_by_ph": {f"{ph:.2f}": s for ph, s in zip(ph_values, s_list)},
+            "stderr_by_ph": {f"{ph:.2f}": e for ph, e in zip(ph_values, err_list)},
             "exp_pka": exp_val,
             "error": err_val,
         }

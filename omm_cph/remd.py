@@ -245,12 +245,27 @@ class PHReplicaExchange:
         steps_per_cycle: int = 500,
         equilibration_cycles: int = 0,
         output_dir: Optional[Union[str, Path]] = None,
+        progress_interval: int = 0,
+        save_interval: int = 0,
     ) -> PHREMDResult:
-        """Run ``equilibration_cycles + n_cycles`` exchange cycles and return demultiplexed trajectories."""
+        """Run ``equilibration_cycles + n_cycles`` exchange cycles and return demultiplexed trajectories.
+
+        Args:
+            n_cycles: Production exchange cycles.
+            steps_per_cycle: MD steps per replica per cycle.
+            equilibration_cycles: Unrecorded equilibration cycles before production.
+            output_dir: Optional directory where demultiplexed ``.npy`` trajectories
+                and ``remd_diagnostics.npz`` are written.
+            progress_interval: If > 0, print progress every ``progress_interval`` cycles.
+            save_interval: If > 0 and ``output_dir`` is set, periodically flush
+                partial trajectories and diagnostics every ``save_interval`` production cycles.
+        """
         if n_cycles <= 0:
             raise ValueError(f"n_cycles must be positive, got {n_cycles}")
         if steps_per_cycle <= 0:
             raise ValueError(f"steps_per_cycle must be positive, got {steps_per_cycle}")
+
+        import time
 
         n_rep = len(self.replicas)
         pair_attempts = np.zeros(n_rep - 1, dtype=np.int64)
@@ -258,6 +273,23 @@ class PHReplicaExchange:
         trajs_by_state: List[List[np.ndarray]] = [[] for _ in range(n_rep)]
         history: List[List[int]] = []
 
+        def _flush_outputs() -> None:
+            if output_dir is None or not history:
+                return
+            out_path = Path(output_dir)
+            out_path.mkdir(parents=True, exist_ok=True)
+            for s_idx in range(n_rep):
+                ph = float(self.pH_values[s_idx])
+                np.save(out_path / f"remd_lambdas_pH_{ph:.2f}.npy", np.vstack(trajs_by_state[s_idx]))
+            np.savez(
+                out_path / "remd_diagnostics.npz",
+                pH_values=self.pH_values,
+                replica_ph_history=np.asarray(history, dtype=np.int64),
+                pair_attempts=pair_attempts,
+                pair_accepts=pair_accepts,
+            )
+
+        t0 = time.perf_counter()
         total_cycles = int(equilibration_cycles) + int(n_cycles)
         for cyc in range(total_cycles):
             lambdas_by_rep: List[np.ndarray] = []
@@ -278,24 +310,31 @@ class PHReplicaExchange:
                 pair_accepts=pair_accepts if cyc >= equilibration_cycles else np.zeros_like(pair_accepts),
             )
 
+            done_cyc = cyc + 1
+            if progress_interval > 0 and (done_cyc % progress_interval == 0 or done_cyc == total_cycles):
+                phase = "equil" if done_cyc <= equilibration_cycles else "prod"
+                elapsed = time.perf_counter() - t0
+                rates = np.where(pair_attempts > 0, pair_accepts / np.maximum(pair_attempts, 1), 0.0)
+                print(
+                    f"  [pH-REMD {phase}] cycle {done_cyc}/{total_cycles} "
+                    f"({elapsed:.1f}s) | acc={np.round(rates, 2).tolist()}",
+                    flush=True,
+                )
+            if (
+                save_interval > 0
+                and output_dir is not None
+                and cyc >= equilibration_cycles
+                and (len(history) % save_interval == 0)
+            ):
+                _flush_outputs()
+
         trajectories_by_ph: Dict[float, np.ndarray] = {
             float(self.pH_values[s_idx]): np.vstack(trajs_by_state[s_idx])
             for s_idx in range(n_rep)
         }
         history_arr = np.asarray(history, dtype=np.int64)
 
-        if output_dir is not None:
-            out_path = Path(output_dir)
-            out_path.mkdir(parents=True, exist_ok=True)
-            for ph, arr in trajectories_by_ph.items():
-                np.save(out_path / f"remd_lambdas_pH_{ph:.2f}.npy", arr)
-            np.savez(
-                out_path / "remd_diagnostics.npz",
-                pH_values=self.pH_values,
-                replica_ph_history=history_arr,
-                pair_attempts=pair_attempts,
-                pair_accepts=pair_accepts,
-            )
+        _flush_outputs()
 
         return PHREMDResult(
             pH_values=self.pH_values.copy(),

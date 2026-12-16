@@ -23,6 +23,7 @@
 #   VAL_PROD_STEPS=1000000    # 2.0 ns/pH -> 6.0 ns validation per residue
 #   OUTPUT_LIB=omm_cph/data/charmm36m_tip3p_calibrated.json
 #   REPORT_JSON=docs/calibration_charmm36m_report.json
+#   SAVE_DIR=/content/drive/MyDrive/openmm-constantph  # Auto-detected if Google Drive is mounted
 
 set -euo pipefail
 
@@ -59,9 +60,36 @@ IBR_EQUIL_STEPS="${IBR_EQUIL_STEPS:-15000}"
 IBR_PROD_STEPS="${IBR_PROD_STEPS:-500000}"
 VAL_EQUIL_STEPS="${VAL_EQUIL_STEPS:-25000}"
 VAL_PROD_STEPS="${VAL_PROD_STEPS:-1000000}"
-OUTPUT_LIB="${OUTPUT_LIB:-omm_cph/data/charmm36m_tip3p_calibrated.json}"
-INPUT_LIB="${INPUT_LIB:-${OUTPUT_LIB}}"
-REPORT_JSON="${REPORT_JSON:-docs/calibration_charmm36m_report.json}"
+REPO_OUTPUT_LIB="${REPO_ROOT}/omm_cph/data/charmm36m_tip3p_calibrated.json"
+REPO_REPORT_JSON="${REPO_ROOT}/docs/calibration_charmm36m_report.json"
+
+# Auto-detect mounted Google Drive on Colab so per-residue checkpoints survive disconnects
+if [[ -z "${SAVE_DIR:-}" && -d "/content/drive/MyDrive" ]]; then
+    SAVE_DIR="/content/drive/MyDrive/openmm-constantph"
+fi
+if [[ -n "${SAVE_DIR:-}" ]]; then
+    mkdir -p "${SAVE_DIR}"
+    OUTPUT_LIB="${OUTPUT_LIB:-${SAVE_DIR}/charmm36m_tip3p_calibrated.json}"
+    REPORT_JSON="${REPORT_JSON:-${SAVE_DIR}/calibration_charmm36m_report.json}"
+    if [[ -z "${INPUT_LIB:-}" ]]; then
+        if [[ -f "${OUTPUT_LIB}" ]]; then
+            INPUT_LIB="${OUTPUT_LIB}"
+        else
+            INPUT_LIB="${REPO_OUTPUT_LIB}"
+        fi
+    fi
+    echo "Persistent output enabled (SAVE_DIR=${SAVE_DIR}):"
+    echo "  OUTPUT_LIB=${OUTPUT_LIB}"
+    echo "  REPORT_JSON=${REPORT_JSON}"
+else
+    OUTPUT_LIB="${OUTPUT_LIB:-${REPO_OUTPUT_LIB}}"
+    INPUT_LIB="${INPUT_LIB:-${OUTPUT_LIB}}"
+    REPORT_JSON="${REPORT_JSON:-${REPO_REPORT_JSON}}"
+    if [[ -d "/content" ]]; then
+        echo "NOTE: Google Drive is not mounted at /content/drive/MyDrive."
+        echo "      Mount Drive before running (drive.mount('/content/drive')) to auto-save every residue checkpoint!"
+    fi
+fi
 
 echo "=== [1/4] Checking GPU & CUDA Toolkit ==="
 if ! command -v nvidia-smi >/dev/null 2>&1; then
@@ -144,4 +172,13 @@ fi
 
 pixi run calibrate -- "${CALIBRATE_ARGS[@]}"
 
+if [[ "${OUTPUT_LIB}" != "${REPO_OUTPUT_LIB}" && -f "${OUTPUT_LIB}" ]]; then
+    cp "${OUTPUT_LIB}" "${REPO_OUTPUT_LIB}"
+fi
+if [[ "${REPORT_JSON}" != "${REPO_REPORT_JSON}" && -f "${REPORT_JSON}" ]]; then
+    cp "${REPORT_JSON}" "${REPO_REPORT_JSON}"
+fi
+
 echo "=== Production CHARMM36m + TIP3P Calibration Complete ==="
+echo "  Library: ${OUTPUT_LIB}"
+echo "  Report:  ${REPORT_JSON}"

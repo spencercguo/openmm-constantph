@@ -361,7 +361,7 @@ def calibrate_2state_residue(
         )
         lam_samples = traj[:, 0]
         prot_res = compute_protonation_fraction(lam_samples, low_cutoff=0.2, high_cutoff=0.8)
-        damping = 0.6 if r_idx == 0 else 0.45
+        damping = 0.5 if r_idx == 0 else (0.35 if r_idx == 1 else 0.25)
         try:
             new_coeffs, flat_err = inverse_boltzmann_refinement_1d(
                 lambda_samples=lam_samples,
@@ -433,6 +433,7 @@ def calibrate_his_multisite(
     ibr_prod_steps: int,
     sample_interval: int,
     max_degree: int,
+    ibr_degree: int,
     simplex_step: float,
     use_barostat: bool,
     npt_equil_steps: int,
@@ -444,7 +445,7 @@ def calibrate_his_multisite(
     buf = lib.buffer
     print(
         f"\n=== Calibrating HIS 3-state (ACE-HSP-{cap}, max_degree={max_degree}, "
-        f"simplex_step={simplex_step}, M={n_buffers} BUF) ===",
+        f"ibr_degree={ibr_degree}, simplex_step={simplex_step}, M={n_buffers} BUF) ===",
         flush=True,
     )
 
@@ -546,13 +547,13 @@ def calibrate_his_multisite(
         )
         his_lams = traj[:, :3]
         pops = compute_multisite_populations(his_lams, low_cutoff=0.2, high_cutoff=0.8)
-        damping = 0.5 if r_idx == 0 else 0.4
+        damping = 0.5 if r_idx == 0 else (0.35 if r_idx == 1 else 0.25)
         try:
             new_coeffs, flat_err = inverse_boltzmann_refinement_multisite(
                 lambda_samples=his_lams,
                 temperature=temperature,
                 current_coeffs_per_state=coeffs_per_state,
-                max_degree=max_degree,
+                max_degree=ibr_degree,
                 n_bins_per_axis=10,
                 damping=damping,
                 min_counts=10,
@@ -773,7 +774,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--degree-buf", type=int, default=4, help="1D polynomial degree for BUF (default 4).")
     parser.add_argument("--degree-1d", type=int, default=5, help="1D TI polynomial degree for 2-state residues (default 5).")
     parser.add_argument("--ibr-degree", type=int, default=3, help="1D IBR residual polynomial degree (default 3 to prevent overfitting).")
-    parser.add_argument("--degree-his", type=int, default=3, help="2D polynomial max_degree for HIS (default 3).")
+    parser.add_argument("--degree-his", type=int, default=3, help="2D TI polynomial max_degree for HIS (default 3).")
+    parser.add_argument("--ibr-degree-his", type=int, default=2, help="2D IBR residual polynomial degree for HIS (default 2 to prevent corner overfitting).")
     parser.add_argument("--his-simplex-step", type=float, default=0.2, help="Simplex step for HIS TI (default 0.2 -> 21 windows).")
     parser.add_argument("--carboxyl-barrier-kj", type=float, default=2.0, help="Per-torsion lowered carboxyl C-O-H barrier (default 2.0 kJ/mol -> 8 kJ/mol total across 2 in-phase torsions).")
     parser.add_argument("--skip-validation", action="store_true", help="Skip pKa validation runs.")
@@ -870,6 +872,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     ibr_prod_steps=args.ibr_prod_steps,
                     sample_interval=args.sample_interval,
                     max_degree=args.degree_his,
+                    ibr_degree=args.ibr_degree_his,
                     simplex_step=args.his_simplex_step,
                     use_barostat=use_barostat,
                     npt_equil_steps=args.npt_equil_steps,

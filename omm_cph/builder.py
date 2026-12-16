@@ -145,13 +145,62 @@ class ConstantPHBuilder:
             indices.extend(s.particle_indices)
         return sorted(set(indices))
 
+    @staticmethod
+    def _resolve_residue_atoms(
+        residue: Any,
+        required_names: Sequence[str],
+    ) -> Tuple[List[str], List[int], List[str]]:
+        """Map library atom names to topology atoms, handling CHARMM vs PDB v3 H naming.
+
+        Supports methylene pairs (``HB1/HB2`` <-> ``HB2/HB3``, ``HG1/HG2`` <-> ``HG2/HG3``,
+        ``HD1/HD2`` <-> ``HD2/HD3``, ``HE1/HE2`` <-> ``HE2/HE3``) and single thiol
+        ``HG1`` <-> ``HG`` without ever aliasing two logical atoms to the same atom.
+        """
+        name_to_atom = {atom.name: atom for atom in residue.atoms()}
+        req_set = set(required_names)
+        alias_map: Dict[str, str] = {}
+
+        # Methylene pairs: CHARMM (H*1, H*2) <-> PDB v3 / OpenMM Modeller (H*2, H*3)
+        for prefix in ("HB", "HG", "HD", "HE"):
+            h1, h2, h3 = f"{prefix}1", f"{prefix}2", f"{prefix}3"
+            if h1 in req_set and h2 in req_set:
+                if h1 not in name_to_atom and h2 in name_to_atom and h3 in name_to_atom:
+                    alias_map[h1] = h2
+                    alias_map[h2] = h3
+            elif h2 in req_set and h3 in req_set:
+                if h3 not in name_to_atom and h1 in name_to_atom and h2 in name_to_atom:
+                    alias_map[h2] = h1
+                    alias_map[h3] = h2
+
+        # Single thiol hydrogen: CHARMM CYS HG1 <-> PDB v3 / Amber CYS HG
+        if "HG1" in req_set and "HG2" not in req_set:
+            if "HG1" not in name_to_atom and "HG" in name_to_atom:
+                alias_map["HG1"] = "HG"
+        elif "HG" in req_set and "HG" not in name_to_atom and "HG1" in name_to_atom:
+            alias_map["HG"] = "HG1"
+
+        resolved_names: List[str] = []
+        particle_indices: List[int] = []
+        missing: List[str] = []
+        used_indices: Set[int] = set()
+        for req in required_names:
+            actual = alias_map.get(req, req)
+            atom = name_to_atom.get(actual)
+            if atom is None or int(atom.index) in used_indices:
+                missing.append(req)
+            else:
+                resolved_names.append(actual)
+                particle_indices.append(int(atom.index))
+                used_indices.add(int(atom.index))
+        return resolved_names, particle_indices, missing
+
     def register_site_from_residue(
         self,
         topology: Any,
         residue: Any,
         type_name: Optional[str] = None,
         initial_lambdas: Optional[Sequence[float]] = None,
-        barrier: float = 5.0,
+        barrier: Optional[float] = None,
         charge_constraint_group: int = 0,
     ) -> SiteMetadata:
         """Register a titratable residue from an OpenMM ``Topology`` residue.
@@ -164,15 +213,18 @@ class ConstantPHBuilder:
                 ``residue.name`` when omitted.
             initial_lambdas: Initial lambda coordinates. Defaults to ``[0.0]``
                 for 2-state residues and ``[1.0, 0.0, ...]`` for multisite.
-            barrier: Double-well biasing barrier height in kJ/mol.
+            barrier: Double-well biasing barrier height in kJ/mol. Defaults to
+                ``res_type.default_barrier`` (``5.0`` for 2-state, ``2.5`` per
+                coordinate for 3-state ``HIS``).
             charge_constraint_group: Charge-neutrality constraint group index.
 
         Returns:
             Registered ``SiteMetadata`` instance.
         """
         res_type = self.library.resolve_residue_type(type_name or residue.name)
-        name_to_atom = {atom.name: atom for atom in residue.atoms()}
-        missing = [a for a in res_type.atom_names if a not in name_to_atom]
+        resolved_names, particle_indices, missing = self._resolve_residue_atoms(
+            residue, res_type.atom_names
+        )
         if missing:
             raise ValueError(
                 f"Residue {residue.name}{residue.id} (index {residue.index}) is missing "
@@ -180,7 +232,7 @@ class ConstantPHBuilder:
                 "Ensure protonated hydrogens are built in the topology before setup."
             )
 
-        particle_indices = [int(name_to_atom[a].index) for a in res_type.atom_names]
+        eff_barrier = float(res_type.default_barrier if barrier is None else barrier)
 
         if initial_lambdas is None:
             if res_type.is_multisite:
@@ -208,10 +260,10 @@ class ConstantPHBuilder:
             residue_index=int(residue.index),
             residue_name=str(residue.name),
             chain_id=str(chain_id) if chain_id is not None else None,
-            atom_names=list(res_type.atom_names),
+            atom_names=resolved_names,
             particle_indices=particle_indices,
             initial_lambdas=init_lams,
-            barrier=float(barrier),
+            barrier=eff_barrier,
             charge_constraint_group=int(charge_constraint_group),
             is_buffer=False,
             buffer_multiplier=1,
