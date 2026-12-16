@@ -6,7 +6,7 @@
 Implement the scalable constant-pH molecular dynamics ($\lambda$-dynamics) workflow from **Aho et al., JCTC 2022**, **Buslaev et al., JCTC 2022**, and **Jansen et al., JCIM 2024** (`phbuilder`), faithfully matching `https://gitlab.com/gromacs-constantph/constantph`, into an **OpenMM 8.7.0 core fork** (`spencercguo/openmm`, branch `cphmd-aho2022`, `upstream` push-disabled) plus an end-to-end Python workflow package (`omm_cph`).
 
 ## Git Repositories
-- **Outer repo** `/Users/Spencer/Documents/scratch/omm_cph` (`main`, HEAD `b0fbe2c`+, synced with `origin/main`): tracks `HANDOFF.md`, `README.md`, `docs/`, `omm_cph/`, `tests/`, `scripts/`, `pyproject.toml`, `pixi.lock`.
+- **Outer repo** `/Users/Spencer/Documents/scratch/omm_cph` (`main`, HEAD `3b94b8d`+, synced with `origin/main`): tracks `HANDOFF.md`, `README.md`, `docs/`, `omm_cph/`, `tests/`, `scripts/`, `pyproject.toml`, `pixi.lock`.
 - **OpenMM fork** `/Users/Spencer/Documents/scratch/omm_cph/openmm` (`cphmd-aho2022`, HEAD `24810a5`, synced with `origin/cphmd-aho2022`): `origin` $\to$ `https://github.com/spencercguo/openmm.git`, `upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`).
 
 ## Roadmap — All 8 Steps Complete
@@ -20,10 +20,10 @@ Implement the scalable constant-pH molecular dynamics ($\lambda$-dynamics) workf
 - [x] **Step 8: Run end-to-end validation and scaling benchmarks** — **84/84 tests passing** across `Reference`, `CPU`, `OpenCL`, and `Metal` (54 core + 16 end-to-end + 14 workflow unit tests), plus verified $O(1)$ scaling benchmarks (`CPU` & `Metal`) and Colab/GCP CUDA verification script (`scripts/colab_cuda_verify.sh`) (`09d69ab`, `29e5abd`, `6268a1a`).
 
 ## Verified Test Summary
-- **macOS Apple Silicon (`Reference`, `CPU`, `OpenCL`, `Metal`) — 92 / 92 Passed**:
+- **macOS Apple Silicon (`Reference`, `CPU`, `OpenCL`, `Metal`) — 95 / 95 Passed**:
   - `tests/test_cphmd_core.py`: **54/54 passed**
   - `tests/test_end_to_end_workflow.py`: **20/20 passed** (including `test_ph_replica_exchange_end_to_end`)
-  - `tests/test_workflow_units.py`: **18/18 passed**
+  - `tests/test_workflow_units.py`: **21/21 passed**
 - **Google Colab NVIDIA GPU (`Reference`, `CPU`, `CUDA`) — 67 / 67 Passed** (`230.34s`, prior to adding pH-REMD/Amber/multisite calibration tests):
   - `tests/test_cphmd_core.py`: **41/41 passed**
   - `tests/test_end_to_end_workflow.py`: **12/12 passed**
@@ -66,7 +66,8 @@ Implement the scalable constant-pH molecular dynamics ($\lambda$-dynamics) workf
 - [x] **Colab `CUDA` full verification & $O(1)$ scaling benchmark**: Verified **67/67 passed** across `Reference`, `CPU`, and `CUDA` on Google Colab (`230.34s`) after `24810a5` + `49ef21f`, and recorded `CUDA` $O(1)$ scaling in `docs/benchmark_cuda.json` (`926.9 ns/day` fixed-charge vs. `644.4 ns/day` at `1` site to `575.6 ns/day` at `100` sites on 9,720 atoms).
 - [x] **Pixi build, test & Colab workflow migration** (`main` `b0fbe2c`): Migrated from `venv`/`pip`/`apt-get`/`brew` to a locked `conda-forge` Pixi workspace (`pyproject.toml`, `pixi.lock`, `scripts/build_openmm.sh`, Pixi-powered `scripts/colab_cuda_verify.sh`).
 - [x] **Multi-ns CUDA CHARMM36m + TIP3P model-compound calibration & Cardiotoxin V (`1CVO`) pH-REMD benchmark**: Imported multi-ns CUDA calibration (`omm_cph/data/charmm36m_tip3p_calibrated.json`, `docs/calibration_charmm36m_report.json`: `ASP` `3.58` vs `3.65`, `LYS` `10.51` vs `10.40`, 3-state `HIS` `6.60` vs `6.38` with `65.7%` `HSE`, `GLU` `3.96` vs `4.25`, `CYS` `9.11` vs `8.55`, `TYR` TI RMSD `0.73 kJ/mol`), upgraded 1D IBR to bin-averaged Boltzmann DWP wall quadrature (`omm_cph/calibration.py`) and added validation midpoint resets + `--resume` (`scripts/calibrate_charmm36m.py`). Recorded Cardiotoxin V (`1CVO`) 6-replica pH-REMD benchmark (`docs/pka_report_cardiotoxinv.json`, `4,694 s` on CUDA) achieving **RMSE = `0.52`**, **MAE = `0.51`** pH units (`HIS4`: `4.76` vs `5.4`, `GLU17`: `3.55` vs `4.0`, `ASP42`: `3.77` vs `3.2`, `ASP59`: `2.65` vs `<= 2.3`) after fixing swapped `ASP42`/`ASP59` experimental reference entries in `scripts/benchmark_protein_pka.py`.
-- [x] **pH-REMD, Amber ff14SB library, & protein $\text{p}K_a$ benchmark driver**: Implemented `omm_cph/remd.py` (`PHReplicaExchange`), `default_amber14sb_library()` (`coulomb14_scale = 1/1.2`), and `scripts/benchmark_protein_pka.py` (Cardiotoxin V `1CVO`, BBL `1W4H`, HEWL `2LZT`), passing **92/92 tests** across `Reference`/`CPU`/`OpenCL`/`Metal` (21/21 pure-Python workflow unit tests).
+- [x] **CUDA kernel ablation & Nsight profiler + turnkey Colab benchmark runner** (`3b94b8d`): Added `scripts/profile_cuda_cphmd.py` (Pixi task `profile-cuda`) decomposing step latency into fixed-charge PME, $\phi_i$ gather (`calibrationMode=True`), `postStepUpdate` + charge/exclusion scatter, charge-constraint/buffer overhead, and optional `nsys profile --stats=true` kernel summaries; added `scripts/colab_benchmark_and_profile.sh` with Drive checkpointing to run CUDA profiling, `TYR`/`CYS`/`GLU` validation polish, `BBL` (`1W4H`), and `HEWL` (`2LZT`).
+- [x] **pH-REMD, Amber ff14SB library, & protein $\text{p}K_a$ benchmark driver**: Implemented `omm_cph/remd.py` (`PHReplicaExchange`), `default_amber14sb_library()` (`coulomb14_scale = 1/1.2`), and `scripts/benchmark_protein_pka.py` (Cardiotoxin V `1CVO`, BBL `1W4H`, HEWL `2LZT`), passing **95/95 tests** across `Reference`/`CPU`/`OpenCL`/`Metal` (21/21 pure-Python workflow unit tests).
 
 ## Prioritized Next Workstreams
 See [../HANDOFF.md](../HANDOFF.md#5-prioritized-next-workstreams) for exact starting steps:
