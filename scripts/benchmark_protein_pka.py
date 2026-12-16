@@ -107,6 +107,98 @@ def _fetch_pdb(pdb_id: str, dest: Path) -> Path:
     return dest
 
 
+def _add_missing_terminal_oxt(modeller: app.Modeller) -> Tuple[app.Modeller, int]:
+    """Add missing C-terminal ``OXT`` carboxylate oxygen on uncapped protein chains.
+
+    Some PDB structures (notably NMR structures such as Cardiotoxin V ``1CVO``)
+    omit the C-terminal ``OXT`` heavy atom. OpenMM's ``Modeller.addHydrogens``
+    only adds hydrogens, so CHARMM36's ``CTER`` patch fails to match a terminal
+    residue that has only ``(C, O)`` and no external peptide bond on ``C``.
+    """
+    cap_resnames = {"ACE", "NME", "NH2", "NHE", "CT1", "CT2", "CT3"}
+    cterm_atom_names = {"OXT", "OT2", "OC2", "O2", "NT", "NXT"}
+
+    ext_bonded: set[int] = set()
+    for bond in modeller.topology.bonds():
+        if bond.atom1.residue != bond.atom2.residue:
+            ext_bonded.add(bond.atom1.index)
+            ext_bonded.add(bond.atom2.index)
+
+    # Identify chains needing OXT before copying topology
+    targets: Dict[int, Tuple[int, int, int]] = {}
+    for chain in modeller.topology.chains():
+        residues = list(chain.residues())
+        if not residues:
+            continue
+        last_res = residues[-1]
+        if last_res.name.strip().upper() in cap_resnames:
+            continue
+        by_name = {a.name.strip(): a for a in last_res.atoms()}
+        if set(by_name.keys()) & cterm_atom_names:
+            continue
+        ca_atom = by_name.get("CA")
+        c_atom = by_name.get("C")
+        o_atom = by_name.get("O") or by_name.get("OT1") or by_name.get("OC1")
+        if ca_atom is None or c_atom is None or o_atom is None:
+            continue
+        if c_atom.index in ext_bonded:
+            continue
+        targets[last_res.index] = (ca_atom.index, c_atom.index, o_atom.index)
+
+    if not targets:
+        return modeller, 0
+
+    pos_nm = np.asarray(modeller.positions.value_in_unit(unit.nanometer), dtype=np.float64)
+    new_top = app.Topology()
+    new_top.setPeriodicBoxVectors(modeller.topology.getPeriodicBoxVectors())
+    new_pos: List[openmm.Vec3] = []
+    atom_map: Dict[app.Atom, app.Atom] = {}
+    extra_bonds: List[Tuple[app.Atom, app.Atom]] = []
+
+    for chain in modeller.topology.chains():
+        new_chain = new_top.addChain(chain.id)
+        for res in chain.residues():
+            new_res = new_top.addResidue(res.name, new_chain, res.id, res.insertionCode)
+            c_new_atom: Optional[app.Atom] = None
+            target_info = targets.get(res.index)
+            for atom in res.atoms():
+                new_atom = new_top.addAtom(atom.name, atom.element, new_res, atom.id)
+                atom_map[atom] = new_atom
+                p = pos_nm[atom.index]
+                new_pos.append(openmm.Vec3(float(p[0]), float(p[1]), float(p[2])))
+                if target_info is not None and atom.index == target_info[1]:
+                    c_new_atom = new_atom
+            if target_info is not None and c_new_atom is not None:
+                ca_idx, c_idx, o_idx = target_info
+                p_ca = pos_nm[ca_idx]
+                p_c = pos_nm[c_idx]
+                p_o = pos_nm[o_idx]
+                v_ca = p_ca - p_c
+                v_o = p_o - p_c
+                u_ca = v_ca / max(float(np.linalg.norm(v_ca)), 1e-12)
+                u_o = v_o / max(float(np.linalg.norm(v_o)), 1e-12)
+                d = -(u_ca + u_o)
+                d_norm = float(np.linalg.norm(d))
+                if d_norm < 1e-6:
+                    ref = np.array([1.0, 0.0, 0.0]) if abs(u_ca[0]) < 0.9 else np.array([0.0, 1.0, 0.0])
+                    d = np.cross(u_ca, ref)
+                    d /= float(np.linalg.norm(d))
+                else:
+                    d /= d_norm
+                # Ideal sp2 carboxylate C-O bond length (0.125 nm = 1.25 A)
+                p_oxt = p_c + 0.125 * d
+                oxt_atom = new_top.addAtom("OXT", app.Element.getBySymbol("O"), new_res)
+                new_pos.append(openmm.Vec3(float(p_oxt[0]), float(p_oxt[1]), float(p_oxt[2])))
+                extra_bonds.append((c_new_atom, oxt_atom))
+
+    for bond in modeller.topology.bonds():
+        new_top.addBond(atom_map[bond.atom1], atom_map[bond.atom2], type=bond.type, order=bond.order)
+    for a1, a2 in extra_bonds:
+        new_top.addBond(a1, a2)
+
+    return app.Modeller(new_top, new_pos * unit.nanometer), len(targets)
+
+
 def _prepare_protonated_protein(
     pdb_path: Path,
     titratable_types: Sequence[str],
@@ -136,6 +228,11 @@ def _prepare_protonated_protein(
     existing_h = [a for a in modeller.topology.atoms() if a.element is not None and a.element.symbol == "H"]
     if existing_h:
         modeller.delete(existing_h)
+
+    # Add missing C-terminal OXT oxygen if omitted by the input PDB (e.g. NMR 1CVO)
+    modeller, n_oxt_added = _add_missing_terminal_oxt(modeller)
+    if n_oxt_added:
+        print(f"Added missing C-terminal OXT atom on {n_oxt_added} chain(s).", flush=True)
 
     # Build disulfide set so CYX disulfides stay intact
     disulfide_res = set()

@@ -956,3 +956,75 @@ def test_builder_pdb_v3_atom_aliasing_and_default_his_barrier():
     # Ensure no duplicate particle index mapping in any site
     for s in (s_asp, s_glu, s_his, s_lys, s_cys):
         assert len(set(s.particle_indices)) == len(s.particle_indices)
+
+
+def test_add_missing_terminal_oxt_multichain_and_charmm36():
+    """Verify _add_missing_terminal_oxt repairs missing C-terminal OXT without disturbing capped/complete chains."""
+    import openmm
+    import openmm.app as app
+    import openmm.unit as unit
+    from scripts.benchmark_protein_pka import _add_missing_terminal_oxt
+
+    # Build a 2-chain topology: Chain A (GLY-GLY missing OXT), Chain B (GLY with OXT already present)
+    top = app.Topology()
+    pos: list[openmm.Vec3] = []
+
+    def _add_gly(chain, res_id: str, x0: float, with_oxt: bool = False):
+        res = top.addResidue("GLY", chain, res_id)
+        n = top.addAtom("N", app.Element.getBySymbol("N"), res)
+        ca = top.addAtom("CA", app.Element.getBySymbol("C"), res)
+        c = top.addAtom("C", app.Element.getBySymbol("C"), res)
+        o = top.addAtom("O", app.Element.getBySymbol("O"), res)
+        pos.extend([
+            openmm.Vec3(x0, 0.0, 0.0),
+            openmm.Vec3(x0 + 0.145, 0.0, 0.0),
+            openmm.Vec3(x0 + 0.220, 0.130, 0.0),
+            openmm.Vec3(x0 + 0.160, 0.238, 0.0),
+        ])
+        top.addBond(n, ca)
+        top.addBond(ca, c)
+        top.addBond(c, o)
+        if with_oxt:
+            oxt = top.addAtom("OXT", app.Element.getBySymbol("O"), res)
+            pos.append(openmm.Vec3(x0 + 0.345, 0.130, 0.0))
+            top.addBond(c, oxt)
+        return n, c
+
+    ch_a = top.addChain("A")
+    _, c1 = _add_gly(ch_a, "1", 0.0, with_oxt=False)
+    n2, _ = _add_gly(ch_a, "2", 0.35, with_oxt=False)
+    top.addBond(c1, n2)
+
+    ch_b = top.addChain("B")
+    _add_gly(ch_b, "1", 2.0, with_oxt=True)
+
+    modeller = app.Modeller(top, pos * unit.nanometer)
+    fixed, n_added = _add_missing_terminal_oxt(modeller)
+    assert n_added == 1
+    assert fixed.topology.getNumAtoms() == top.getNumAtoms() + 1
+    assert len(fixed.positions) == fixed.topology.getNumAtoms()
+
+    # Chain A residue 2 should now have OXT at ~0.125 nm from C; Chain B stays unchanged
+    chains = list(fixed.topology.chains())
+    a_last = list(chains[0].residues())[-1]
+    a_atoms = {a.name: a for a in a_last.atoms()}
+    assert "OXT" in a_atoms
+    pos_nm = np.asarray(fixed.positions.value_in_unit(unit.nanometer))
+    dist_c_oxt = float(np.linalg.norm(pos_nm[a_atoms["OXT"].index] - pos_nm[a_atoms["C"].index]))
+    assert dist_c_oxt == pytest.approx(0.125, abs=1e-4)
+
+    # Chain B atoms stayed at x >= 2.0 nm (no position/atom misalignment across chains)
+    b_res = list(chains[1].residues())[0]
+    for a in b_res.atoms():
+        assert pos_nm[a.index][0] >= 1.9
+
+    # Calling a second time is a no-op
+    fixed2, n_added2 = _add_missing_terminal_oxt(fixed)
+    assert n_added2 == 0
+    assert fixed2 is fixed
+
+    # CHARMM36 addHydrogens must now match CTER cleanly on both chains
+    ff = app.ForceField("charmm36.xml")
+    fixed.addHydrogens(ff, pH=7.0)
+    system = ff.createSystem(fixed.topology)
+    assert system.getNumParticles() == fixed.topology.getNumAtoms()
