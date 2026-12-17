@@ -9,7 +9,7 @@ Native core-fork implementation of **scalable constant-pH molecular dynamics ($\
 ## Status Summary (Steps 1–8 Complete)
 
 - **Test Suite** (`pixi run test`):
-  - **Apple Silicon macOS (`Reference`, `CPU`, `OpenCL`, `Metal`)**: **92/92 tests passing** (`54` core + `20` end-to-end + `18` unit tests)
+  - **Apple Silicon macOS (`Reference`, `CPU`, `OpenCL`, `Metal`)**: **95/95 tests passing** (`54` core + `20` end-to-end + `21` unit tests)
   - **Google Colab NVIDIA GPU (`Reference`, `CPU`, `CUDA`)**: **67/67 tests passing** (`41` core + `12` end-to-end + `14` unit tests)
 - **$O(1)$ Scaling Benchmarks** (`pixi run benchmark` / `scripts/benchmark_scaling.py`):
   - **NVIDIA CUDA** (`docs/benchmark_cuda.json`, 9,720 atoms, 2,000 steps): `926.9 ns/day` fixed-charge MD vs. `644.4 ns/day` (`1` site, `+43.8%`) to `575.6 ns/day` (`100` sites, `+61.0%`).
@@ -33,3 +33,4 @@ Native core-fork implementation of **scalable constant-pH molecular dynamics ($\
 | [03_IMPLEMENTATION_ROADMAP.md](03_IMPLEMENTATION_ROADMAP.md) | Maintainers & Agents | Completed Step 1–8 engineering breakdown, CMake/Ninja build & pytest gates, commit SHAs, and next workstreams. |
 | [04_PYTHON_WORKFLOW_GUIDE.md](04_PYTHON_WORKFLOW_GUIDE.md) | Computational Chemists | Practical `omm_cph` guide: `ConstantPHBuilder`, `BufferSpec` LJ constants, 1D/multisite TI + IBR calibration, `ConstantPHSimulation`, and $\text{p}K_a$ analysis. |
 | [05_GPU_AND_COLAB_TESTING.md](05_GPU_AND_COLAB_TESTING.md) | Platform & CI Engineers | macOS testing (`Reference`/`CPU`/`OpenCL`/`Metal`), fork workflow, Colab CUDA verification (`scripts/colab_cuda_verify.sh`), and `scripts/benchmark_scaling.py` results. |
+| [06_CUDA_OPTIMIZATION_PLAN.md](06_CUDA_OPTIMIZATION_PLAN.md) | GPU Performance Engineers & Agents | Workstream 5 tracker: baseline CUDA `nsys`/ablation diagnosis (`docs/cuda_profile_report.json`), completed Optimization 1 (`d736ff7`), and exact specs for Optimization 2 kernel fusion + `NVIDIA/cuPotential`. |

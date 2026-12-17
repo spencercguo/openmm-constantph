@@ -6,7 +6,7 @@
 Implement the scalable constant-pH molecular dynamics ($\lambda$-dynamics) workflow from **Aho et al., JCTC 2022**, **Buslaev et al., JCTC 2022**, and **Jansen et al., JCIM 2024** (`phbuilder`), faithfully matching `https://gitlab.com/gromacs-constantph/constantph`, into an **OpenMM 8.7.0 core fork** (`spencercguo/openmm`, branch `cphmd-aho2022`, `upstream` push-disabled) plus an end-to-end Python workflow package (`omm_cph`).
 
 ## Git Repositories
-- **Outer repo** `/Users/Spencer/Documents/scratch/omm_cph` (`main`, see local `HEAD`; `35aa28c` on `origin/main`): tracks `HANDOFF.md`, `README.md`, `docs/`, `omm_cph/`, `tests/`, `scripts/`, `pyproject.toml`, `pixi.lock`.
+- **Outer repo** `/Users/Spencer/Documents/scratch/omm_cph` (`main`, see local `HEAD`; `645dcd8`+): tracks `HANDOFF.md`, `README.md`, `docs/`, `omm_cph/`, `tests/`, `scripts/`, `pyproject.toml`, `pixi.lock`.
 - **OpenMM fork** `/Users/Spencer/Documents/scratch/omm_cph/openmm` (`cphmd-aho2022`, HEAD `d736ff7` local unpushed; `24810a5` on `origin/cphmd-aho2022`): `origin` $\to$ `https://github.com/spencercguo/openmm.git`, `upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`).
 
 ## Roadmap — All 8 Steps Complete
@@ -71,8 +71,8 @@ Implement the scalable constant-pH molecular dynamics ($\lambda$-dynamics) workf
 - [x] **pH-REMD, Amber ff14SB library, & protein $\text{p}K_a$ benchmark driver**: Implemented `omm_cph/remd.py` (`PHReplicaExchange`), `default_amber14sb_library()` (`coulomb14_scale = 1/1.2`), and `scripts/benchmark_protein_pka.py` (Cardiotoxin V `1CVO`, BBL `1W4H`, HEWL `2LZT`), passing **95/95 tests** across `Reference`/`CPU`/`OpenCL`/`Metal` (21/21 pure-Python workflow unit tests).
 
 ## Prioritized Next Workstreams
-See [../HANDOFF.md](../HANDOFF.md#5-prioritized-next-workstreams) for exact starting steps:
-1. **Workstream 5, Optimization 2 (`CommonCalcConstantPHForce` kernel fusion)**: Fuse `finalizePostPme()` (3 kernels $\to$ 1 `finalizeConstantPHPostPme`) and `postStepUpdate()` (7 kernels $\to$ 1 `integrateAndConstrainLambda`), rebuild & verify 95/95 tests (`pixi run --as-is build-openmm`, `pixi run --as-is test`), then push `openmm` (`origin/cphmd-aho2022`) + outer `main` and re-profile on Colab CUDA.
+See [../HANDOFF.md](../HANDOFF.md#5-prioritized-next-workstreams) and [06_CUDA_OPTIMIZATION_PLAN.md](06_CUDA_OPTIMIZATION_PLAN.md) for exact starting steps:
+1. **Workstream 5, Optimization 2 (`CommonCalcConstantPHForce` kernel fusion)**: Fuse `finalizePostPme()` (3 kernels $\to$ 1 `finalizeConstantPHPostPme`) and `postStepUpdate()` (7 kernels $\to$ 1 `integrateAndConstrainLambda`), rebuild & verify 95/95 tests (`pixi run --as-is build-openmm`, `pixi run --as-is test`), then push `openmm` (`origin/cphmd-aho2022`) + outer `main` and re-profile on Colab CUDA. *(Full subtask checklist `5.1`–`5.6` and exact kernel arg tables in [06_CUDA_OPTIMIZATION_PLAN.md](06_CUDA_OPTIMIZATION_PLAN.md).)*
 2. **Import running Colab protein benchmarks (`TYR`/`CYS`/`GLU`, `BBL`, `HEWL`)**: Import reports into `docs/` once the user's running Colab job completes.
 3. **Investigate [`NVIDIA/cuPotential`](https://github.com/NVIDIA/cuPotential) (`nv-openmm-plugin`)**: Check public API for per-atom $\phi_i$ and device-side charge scatter hooks.
 4. **Optional follow-ups**: Calibrate Amber ff14SB + TIP3P model compounds and verify `HIP` kernels on AMD GPU hardware.

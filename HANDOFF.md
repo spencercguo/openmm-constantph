@@ -154,7 +154,7 @@ bash scripts/colab_benchmark_and_profile.sh
    - Fixed swapped experimental reference $\text{p}K_a$ values for `ASP42` (`3.2`) and `ASP59` (`<= 2.3`, salt bridge with `LYS2`) in `scripts/benchmark_protein_pka.py`.
    - **Verified Cardiotoxin V accuracy**: **RMSE = `0.52`**, **MAE = `0.51`** pH units (`HIS4`: `4.76` vs `5.4`, `GLU17`: `3.55` vs `4.0`, `ASP42`: `3.77` vs `3.2`, `ASP59`: `2.65` vs `<= 2.3`), with healthy REMD acceptance (`18.3%–51.4%`).
    - **Next**: Run `pixi run benchmark-protein -- --benchmark bbl --platform CUDA --mode remd` and `hewl` to expand the Aho et al. (2022) / Buslaev et al. (2022) accuracy baseline before Workstream 5 CUDA kernel optimizations.
-5. **Workstream 5 — Speedup `CUDA` Implementation & Improve Scaling (Optimization 1 Done, Optimization 2 Next)**:
+5. **Workstream 5 — Speedup `CUDA` Implementation & Improve Scaling (Optimization 1 Done, Optimization 2 Next; see [docs/06_CUDA_OPTIMIZATION_PLAN.md](docs/06_CUDA_OPTIMIZATION_PLAN.md))**:
    - **Baseline CUDA Profiling (`docs/cuda_profile_report.json`)**:
      - 3,000 waters (9,820 atoms): `231.4 µs/step` (`746.7 ns/day`) fixed vs `351.3 µs/step` (`491.9 ns/day`, `+119.8 µs`, `+51.8%`) 1-site full CpHMD; `390.9 µs/step` (`442.1 ns/day`, `+68.9%`) at 100 sites.
      - 6,000 waters (18,820 atoms): `280.1 µs/step` (`616.8 ns/day`) fixed vs `393.6 µs/step` (`439.0 ns/day`, `+113.5 µs`, `+40.5%`) 1-site full CpHMD; `430.9 µs/step` (`401.0 ns/day`, `+53.8%`) at 100 sites.
@@ -190,6 +190,7 @@ bash scripts/colab_benchmark_and_profile.sh
   - [docs/03_IMPLEMENTATION_ROADMAP.md](docs/03_IMPLEMENTATION_ROADMAP.md) — Step 1–8 breakdown & build/test gates
   - [docs/04_PYTHON_WORKFLOW_GUIDE.md](docs/04_PYTHON_WORKFLOW_GUIDE.md) — `omm_cph` Python API & workflow guide
   - [docs/05_GPU_AND_COLAB_TESTING.md](docs/05_GPU_AND_COLAB_TESTING.md) — macOS GPU, fork, Colab CUDA & scaling guide
+  - [docs/06_CUDA_OPTIMIZATION_PLAN.md](docs/06_CUDA_OPTIMIZATION_PLAN.md) — Workstream 5 CUDA profiling breakdown, Optimization 1 summary, Optimization 2 fusion spec, and `NVIDIA/cuPotential` plan
 - **Working conventions**:
   - Delegate bounded subtasks to cheaper subagents (e.g., `flash`) when helpful.
   - Commit logical milestones in git and update `docs/PROGRESS.md` / `HANDOFF.md` before context gets full (~50%).
