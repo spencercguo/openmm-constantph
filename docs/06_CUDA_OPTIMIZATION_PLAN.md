@@ -10,7 +10,7 @@
 | :--- | :--- | :---: | :--- | :--- | :--- |
 | **5.1** | Build CUDA ablation & `nsys` profiler, import baseline report, fix `nsys` truncation | `[x]` | Outer `3b94b8d`, `645dcd8` | `scripts/profile_cuda_cphmd.py`, `scripts/colab_benchmark_and_profile.sh`, `docs/cuda_profile_report.json` | Pinpointed 2 bottlenecks (`~70%` nonbonded + `~25–30%` launches) |
 | **5.2** | **Optimization 1**: Restore upstream `computeNonbonded`; add decoupled `computeConstantPHDirectAndSelfPhi` & fused `scatterAndUpdateTitratableParameters` | `[x]` *(local, unpushed)* | `openmm` `d736ff7` | `CommonCalcNonbondedForce.{h,cpp}`, `nonbondedParameters.cc`, 10 upstream nonbonded files | Verified **95/95 tests**; Metal `calib_1site` `+10.1%`, `full_1site` `+14.4%`; projected `~75–85 µs/step` CUDA savings |
-| **5.3** | **Optimization 2**: Fuse `CommonCalcConstantPHForce` kernels (`10` $\to$ `2` launches/step) | `[ ]` | — | `CommonCalcConstantPHForce.{h,cpp}`, `constantPH.cc` | Projected `~25–30 µs/step` CUDA savings (`15` $\to$ `4` total CPH launches/step) |
+| **5.3** | **Optimization 2**: Fuse `CommonCalcConstantPHForce` kernels (`10` $\to$ `2` launches/step) | `[x]` *(local, unpushed)* | `openmm` `ae13b7a` | `CommonCalcConstantPHForce.{h,cpp}`, `constantPH.cc` | Verified **95/95 tests** (`243.78s`); Metal `full_1site` `1600.4 µs` (`+13.7%`); `15` $\to$ `4` CPH launches/step |
 | **5.4** | Push `5.2` + `5.3` to `origin`, re-profile on Colab CUDA (`--nsys`), and verify protein accuracy | `[ ]` | — | `docs/cuda_profile_report_opt.json`, `HANDOFF.md`, `docs/PROGRESS.md` | Target: `+51.8%` $\to$ `~7–15%` overhead on 9,820 atoms |
 | **5.5** | Optional GPU micro-optimizations (warp-ballot scan, `pmeQueue` overlap, CUDA Graph capture) | `[ ]` | — | `nonbondedParameters.cc`, `CommonCalcNonbondedForce.cpp` | Only if `5.4` `nsys` still shows launch/culling latency |
 | **5.6** | `NVIDIA/cuPotential` (`nv-openmm-plugin`) integration study | `[ ]` | — | `nv-openmm-plugin` + `CommonCalcConstantPHForce` | Stack 2–3× fixed-charge speedup if $\phi_i$ & device charge scatter are supported |
@@ -77,46 +77,30 @@ Measured on Google Colab NVIDIA GPU via `scripts/profile_cuda_cphmd.py` (`dt = 0
     - `cph_full_50sites`: `1702.7 µs/step` (`+20.6%`)
     - `cph_full_100sites`: `1805.8 µs/step` (`+27.9%`)
 
+### 5.3 Optimization 2 — Fuse `CommonCalcConstantPHForce` Kernels (`openmm` `ae13b7a`, local unpushed)
+- **Fused `finalizePostPme()` (`3` launches $\to$ `1` single-block `finalizeConstantPHPostPme`)**:
+  - Replaced `reducePhiToDvdlElec`, `evaluateLambdaForcesAndEnergies`, and `reduceLambdaEnergies` in [constantPH.cc](file:///Users/Spencer/Documents/scratch/omm_cph/openmm/platforms/common/src/kernels/constantPH.cc) and [CommonCalcConstantPHForce.{h,cpp}](file:///Users/Spencer/Documents/scratch/omm_cph/openmm/platforms/common/src/CommonCalcConstantPHForce.cpp) with single-block `finalizeConstantPHPostPme` (`40` args, `workGroupSize` threads).
+  - Removed unused `energyMMDev`, `energyPHDev`, and `energyDwpDev` global buffers by accumulating `sMM`, `sPH`, `sDwp` in registers and reducing directly in shared memory (`tempMM`, `tempPH`, `tempDwp`).
+- **Fused `postStepUpdate()` (`7` launches $\to$ `1` single-block `integrateAndConstrainLambda`)**:
+  - Replaced `stepLambdaLeapfrog`, `stepLambdaBussiThermostat`, `computeConstraintDiff`, `computeConstraintMu`, `applyConstraintCorrection`, `checkLambdaBoundsKernel`, and `computeTitratableCharges` with single-block `integrateAndConstrainLambda` (`32` args, `workGroupSize` threads, explicit `SYNC_THREADS` barriers between phases, always setting Bussi scalar args `8..12` for OpenCL compatibility), followed by `scatterAndUpdateTitratableParameters`.
+  - Updated `rebuildParameterBuffers(false)` to rebind all resized buffer arguments on `finalizePostPmeKernel` and `postStepKernel`.
+  - Total ConstantPH GPU kernel launches per step reduced from **`15` $\to$ `4`** (`computeConstantPHDirectAndSelfPhi`, `finalizeConstantPHPostPme`, `integrateAndConstrainLambda`, `scatterAndUpdateTitratableParameters`).
+- **Verified**:
+  - `pixi run --as-is build-openmm` succeeded cleanly.
+  - `pixi run --as-is test`: **95/95 passed** in `243.78s` (`Reference`, `CPU`, `OpenCL`, `Metal`).
+  - Metal 3,000-water ablation (`9,820` atoms, `1,000` steps + `100` warmup):
+    - `fixed_charge`: `1407.7 µs/step` (`122.8 ns/day`)
+    - `cph_calib_1site`: `1555.6 µs/step` (`+10.5%`)
+    - `cph_calib_50sites`: `1620.0 µs/step` (`+15.1%`)
+    - `cph_noconstraint_1site`: `1563.0 µs/step` (`+11.0%`)
+    - `cph_full_1site`: `1600.4 µs/step` (`+13.7%`)
+    - `cph_full_10sites`: `1638.4 µs/step` (`+16.4%`)
+    - `cph_full_50sites`: `1692.3 µs/step` (`+20.2%`)
+    - `cph_full_100sites`: `1884.6 µs/step` (`+33.9%`)
+
 ---
 
 ## 3. Remaining TODO Subtasks
-
-### 5.3 Optimization 2 — Fuse `CommonCalcConstantPHForce` Kernels (`10` $\to$ `2` launches/step)
-- **Target files**:
-  - `openmm/platforms/common/include/openmm/common/CommonCalcConstantPHForce.h`
-  - `openmm/platforms/common/src/CommonCalcConstantPHForce.cpp`
-  - `openmm/platforms/common/src/kernels/constantPH.cc`
-- **Subtask 5.3a — Fuse `finalizePostPme()` (`3` launches $\to$ `1` single-block `finalizeConstantPHPostPme`):**
-  - Replace `reducePhiKernel`, `evalLambdaKernel`, and `reduceEnergyKernel` with `finalizePostPmeKernel` launched via `finalizePostPmeKernel->execute(workGroupSize, workGroupSize)`.
-  - Drop unused `energyMMDev`, `energyPHDev`, `energyDwpDev` `ComputeArray`s (never read on host; accumulate `sMM`, `sPH`, `sDwp` directly in registers and block-reduce in `LOCAL cph_df tempMM[WORK_GROUP_SIZE]`, `tempPH[...]`, `tempDwp[...]`).
-  - Argument indices (`0..39`):
-    - `0`: `numCoords`, `1`: `nonbondedComputed`, `2`: `useMultiStateConstraints`, `3`: `calibrationMode`, `4`: `addToEnergyBuffer`, `5`: `pH`, `6`: `kBTln10`
-    - `7`: `cc.getElectrostaticPotential()`, `8`: `coordAtomOffsetDev`, `9`: `coordTermAtomsDev`, `10`: `coordTermChargeDiffDev`
-    - `11`: `lambdasDev`, `12`: `dvdlElecDev`, `13`: `coordMetaDev`, `14`: `coordBufferMultDev`
-    - `15..33`: `coordRefPkaDev`, `dwpParamsDev`, `poly1D*` (`17..19`), `multiDvdlTerm*` (`20..24`), `multiEnergyTerm*` (`25..31`), `multiPolyVar*` (`32..33`)
-    - `34..37`: `dvdlMMDev`, `dvdlPHDev`, `dvdlDwpDev`, `dvdlTotalDev`
-    - `38`: `lambdaEnergiesOutDev`, `39`: `cc.getEnergyBuffer()`
-  - In `rebuildParameterBuffers(false)`: rebind resized buffer indices `8, 9, 10, 15..33`.
-- **Subtask 5.3b — Fuse `postStepUpdate()` (`7` launches $\to$ `1` single-block `integrateAndConstrainLambda`):**
-  - Replace `leapfrogKernel`, `bussiKernel`, `constraintDiffKernel`, `constraintMuKernel`, `constraintApplyKernel`, `checkBoundsKernel`, `computeChargesKernel` with `postStepKernel` launched via `postStepKernel->execute(workGroupSize, workGroupSize)`, followed by the single `scatterAndUpdateTitratableParameters` callback.
-  - Inside 1 block of `WORK_GROUP_SIZE` threads: leapfrog loop (`SYNC_THREADS`), optional Bussi thermostat reduction + velocity/position rescale (`SYNC_THREADS`), optional constraint `diff` (`SYNC_THREADS`) $\to$ `mu` (`SYNC_THREADS`) $\to$ projection (`SYNC_THREADS`), optional bounds check, and titratable charge calculation (`computeTitratableCharges` body).
-  - Argument indices (`0..31`):
-    - `0`: `numCoords`, `1`: `numConstraints`, `2`: `numTitratable`, `3`: `applyBussi`, `4`: `checkBounds`
-    - `5..12`: `dt`, `invDt`, `lambdaMass`, `factor`, `ekinRef`, `invNf`, `r1`, `sumR2`
-    - `13..18`: `coordBufferMultDev`, `dvdlElecDev`, `dvdlMMDev`, `dvdlPHDev`, `dvdlDwpDev`, `dvdlTotalDev`
-    - `19..23`: `CDev`, `C0Dev`, `AinvDev`, `diffDev`, `muDev`
-    - `24..27`: `lambdasDev`, `oldLambdasDev`, `velocitiesDev`, `boundsErrorDev`
-    - `28..31`: `titratableSiteMetaDev`, `titratableState0ChargeDev`, `titratableStateBChargesDev`, `titratableChargesDev`
-  - In `rebuildParameterBuffers(false)`: rebind resized buffer indices `28, 29, 30`.
-- **Metal / OpenCL / CUDA Portability Invariants**:
-  - Declare all `LOCAL` arrays at the very top of each kernel body (never inside `if` blocks).
-  - Never use parentheses inside `#if`/`#ifdef` inside kernel parameter lists (`MetalContext::rewriteKernelArgs`).
-  - Avoid raw `double` literals outside `#ifdef USE_DOUBLE_PRECISION` / `__CUDA_ARCH__`.
-- **Build & Test Gate**:
-  ```bash
-  pixi run --as-is build-openmm
-  pixi run --as-is test   # outside macOS sandbox (BypassSandbox=true) -> expect 95/95 passed
-  ```
 
 ### 5.4 Push & Re-Profile on Colab CUDA + Accuracy Verification
 - Push `openmm` to `origin/cphmd-aho2022` (NEVER `upstream`!) and outer repo to `origin/main`.
