@@ -26,17 +26,19 @@ We have implemented **scalable constant-pH molecular dynamics ($\lambda$-dynamic
 
 | Repo | Path | Branch | Tracking / Remotes | Current HEAD |
 | :--- | :--- | :--- | :--- | :--- |
-| **Outer workspace** | `/Users/Spencer/Documents/scratch/omm_cph` | `main` | `origin` $\to$ `https://github.com/spencercguo/openmm-constantph.git` (synced with `origin/main`) | `3b94b8d`+ |
-| **OpenMM 8.7.0 fork** | `/Users/Spencer/Documents/scratch/omm_cph/openmm` | `cphmd-aho2022` | `origin` $\to$ `https://github.com/spencercguo/openmm.git` (synced with `origin/cphmd-aho2022`)<br>`upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`) | `24810a5` |
+| **Outer workspace** | `/Users/Spencer/Documents/scratch/omm_cph` | `main` | `origin` $\to$ `https://github.com/spencercguo/openmm-constantph.git` (`35aa28c` on `origin/main`; local commit ahead) | See local `HEAD` |
+| **OpenMM 8.7.0 fork** | `/Users/Spencer/Documents/scratch/omm_cph/openmm` | `cphmd-aho2022` | `origin` $\to$ `https://github.com/spencercguo/openmm.git` (`24810a5` on `origin/cphmd-aho2022`; local `d736ff7` unpushed)<br>`upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`) | `d736ff7` |
 
 Key recent commits:
 - **Outer `main`**:
-  - `3b94b8d`: Add CUDA kernel ablation & `nsys` profiler (`scripts/profile_cuda_cphmd.py`, Pixi task `profile-cuda`) and turnkey Colab benchmark+profile runner (`scripts/colab_benchmark_and_profile.sh`)
+  - *(Current local commit)*: Import baseline CUDA profile report (`docs/cuda_profile_report.json`), fix `nsys` `cuda_gpu_kern_sum` truncation + add `top_kernels` parser (`scripts/profile_cuda_cphmd.py`), and update handoff docs after OpenMM Optimization 1 (`d736ff7`)
+  - `35aa28c` / `3b94b8d`: Add CUDA kernel ablation & `nsys` profiler (`scripts/profile_cuda_cphmd.py`, Pixi task `profile-cuda`) and turnkey Colab benchmark+profile runner (`scripts/colab_benchmark_and_profile.sh`)
   - `5c0c3d4`: Import multi-ns CUDA CHARMM36m calibration & Cardiotoxin V (`1CVO`) pH-REMD benchmark (`RMSE = 0.52`, `MAE = 0.51`), fix swapped `ASP42`/`ASP59` reference $\text{p}K_a$s in `scripts/benchmark_protein_pka.py`, upgrade 1D IBR to 5-point bin-averaged Boltzmann DWP wall quadrature (`omm_cph/calibration.py`), and add validation midpoint resets + `--resume` (`scripts/calibrate_charmm36m.py`)
   - `05d59d3` / `e2143bf`: Fix Cardiotoxin V terminal `OXT` handling, `HIS` simplex IBR symmetry, PDB atom aliasing, and Colab Drive checkpoint sync
   - `b0e3adb`: Complete CHARMM36m + TIP3P Metal calibration & validation and add Workstream 5 (`CUDA` speedup & `NVIDIA/cuPotential`)
   - `367db96`: Add CHARMM36m calibration pipeline & calibrated library, exact Metropolis pH-REMD (`omm_cph/remd.py`), Amber ff14SB library (`default_amber14sb_library()`), and protein $\text{p}K_a$ benchmark driver (`scripts/benchmark_protein_pka.py`)
 - **OpenMM `cphmd-aho2022`**:
+  - `d736ff7` *(local, unpushed)*: **Optimization 1** — Restore upstream `computeNonbonded` across `CUDA`/`HIP`/`Metal`/`OpenCL` (`0.0 µs` main-kernel overhead), add standalone grid-strided `computeConstantPHDirectAndSelfPhi` (with `blockCenter`/`blockBoundingBox` culling and per-titratable-atom CSR exclusions & scaled 1-4s), and fuse `scatterTitratableCharges` + `updateScaled14Exceptions` + `updateTitratableExclusions` into single-block `scatterAndUpdateTitratableParameters`
   - `24810a5`: Use native IEEE-754 `double` arithmetic inside `cph_df` under `__CUDA_ARCH__`/`USE_HIP` to avoid CUDA `--use_fast_math` precision loss while keeping `float2` buffer layout
   - `49d5f01`: Skip `ConstantPHForce::computeDwpParameters` in C/Fortran wrapper generator (`wrappers/generateWrappers.py`), fixing `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON`
   - `04556c7`: Optimize GPU `ConstantPHForce` overhead (`isTitratable` / warp-uniform `tileHasTitratable` guards across direct-space nonbonded, PME, Ewald, exclusions, and 1-4 kernels; `addAutoclearBuffer` for `electrostaticPotential`; incremental titratable-only charge/exclusion/Ewald energy updates)
@@ -55,7 +57,7 @@ Key recent commits:
 - **Managed environment (`.pixi/envs/default`)**: `pixi install` installs Python (`>=3.11,<3.14`), `cmake`, `ninja`, `swig`, `doxygen`, `cython`, `numpy`, `scipy`, `pytest`, `setuptools`, `wheel`, `pip`, and installs `omm_cph` in editable mode.
 - **CMake build dir**: `/Users/Spencer/Documents/scratch/omm_cph/openmm/build`
 - **Install prefix**: `$CONDA_PREFIX` (`/Users/Spencer/Documents/scratch/omm_cph/.pixi/envs/default`). Pixi activation automatically sets `OPENMM_PLUGIN_DIR="$CONDA_PREFIX/lib/plugins"` (and prepends `$CONDA_PREFIX/lib` to `LD_LIBRARY_PATH` on `linux-64`).
-- **Sandbox warning**: The macOS sandbox blocks `OpenCL` and `Metal` GPU device access. Always execute `OpenCL`/`Metal` pytest runs and GPU benchmarks **outside the sandbox** (`BypassSandbox=true` or standard local terminal). Inside offline/sandboxed shells, use `pixi run --frozen ...` so Pixi does not attempt network lockfile checks.
+- **Sandbox warning**: The macOS sandbox blocks `OpenCL` and `Metal` GPU device access. Always execute `OpenCL`/`Metal` pytest runs and GPU benchmarks **outside the sandbox** (`BypassSandbox=true` or standard local terminal). Inside offline/sandboxed shells, use `pixi run --as-is ...` (`--no-install --frozen`) so Pixi does not attempt PyPI network checks for the editable `omm_cph` package.
 
 ### Build & Python Install (`scripts/build_openmm.sh`)
 ```bash
@@ -65,8 +67,8 @@ pixi install
 # 2. Full clone (if openmm/ is absent), CMake/Ninja configure, C++ install, and PythonInstall
 pixi run build
 
-# Fast incremental C++ + Python SWIG rebuild/install into $CONDA_PREFIX
-pixi run build-openmm
+# Fast incremental C++ + Python SWIG rebuild/install into $CONDA_PREFIX (offline-safe with --as-is)
+pixi run --as-is build-openmm
 
 # Optional: reconfigure with extra CMake toggles (auto-clears CMakeCache if prefix/Python changed)
 BUILD_OPENCL=ON BUILD_TESTING=ON BUILD_C_FORTRAN_WRAPPERS=ON BUILD_JOBS=8 pixi run configure
@@ -75,17 +77,17 @@ BUILD_OPENCL=ON BUILD_TESTING=ON BUILD_C_FORTRAN_WRAPPERS=ON BUILD_JOBS=8 pixi r
 ### Verification & Benchmarking
 ```bash
 # Print active OpenMM path and registered platforms
-pixi run verify-platforms
+pixi run --as-is verify-platforms
 
 # Fast pure-Python workflow unit tests (21/21)
-pixi run test-unit
+pixi run --as-is test-unit
 
 # Full 95/95 test suite (run outside macOS sandbox for OpenCL/Metal!)
 # OMM_CPH_PLATFORMS defaults to Reference,CPU,OpenCL,Metal on osx-arm64 (Reference,CPU,CUDA on linux-64)
-pixi run test
+pixi run --as-is test
 
 # Offline/sandboxed shell example (Reference + CPU only inside macOS sandbox)
-OMM_CPH_PLATFORMS=Reference,CPU pixi run --frozen test
+OMM_CPH_PLATFORMS=Reference,CPU pixi run --as-is test
 
 # Scaling benchmark & CUDA kernel ablation/nsys profiler (pass flags after --)
 pixi run benchmark -- --n-waters 3000 --steps 1000 --warmup-steps 100 \
@@ -152,10 +154,24 @@ bash scripts/colab_benchmark_and_profile.sh
    - Fixed swapped experimental reference $\text{p}K_a$ values for `ASP42` (`3.2`) and `ASP59` (`<= 2.3`, salt bridge with `LYS2`) in `scripts/benchmark_protein_pka.py`.
    - **Verified Cardiotoxin V accuracy**: **RMSE = `0.52`**, **MAE = `0.51`** pH units (`HIS4`: `4.76` vs `5.4`, `GLU17`: `3.55` vs `4.0`, `ASP42`: `3.77` vs `3.2`, `ASP59`: `2.65` vs `<= 2.3`), with healthy REMD acceptance (`18.3%–51.4%`).
    - **Next**: Run `pixi run benchmark-protein -- --benchmark bbl --platform CUDA --mode remd` and `hewl` to expand the Aho et al. (2022) / Buslaev et al. (2022) accuracy baseline before Workstream 5 CUDA kernel optimizations.
-5. **Workstream 5 — Speedup `CUDA` Implementation & Improve Scaling (including `NVIDIA/cuPotential`)**:
-   - Establish an accuracy baseline against Aho et al. (2022) benchmarks before and after kernel/backend changes.
-   - Profile and reduce the `CUDA` base overhead (`+43.8%` at 1 site to `+61.0%` at 100 sites on 9,720 atoms in `docs/benchmark_cuda.json` vs. fixed-charge MD at `926.9 ns/day`), e.g. via kernel fusion / CUDA graph capture / reducing per-step launch & synchronization overhead for `ConstantPHForce` + nonbonded/PME potential gather.
-   - Investigate integrating [`NVIDIA/cuPotential`](https://github.com/NVIDIA/cuPotential) (`nv-openmm-plugin`) for accelerated GPU electrostatics / bonded / nonbonded evaluation (2–3× end-to-end MD speedup on Turing–Blackwell GPUs) and wiring per-particle electrostatic potential $\phi_i = \partial V_{\text{elec}} / \partial q_i$ accumulation into `ConstantPHForce`.
+5. **Workstream 5 — Speedup `CUDA` Implementation & Improve Scaling (Optimization 1 Done, Optimization 2 Next)**:
+   - **Baseline CUDA Profiling (`docs/cuda_profile_report.json`)**:
+     - 3,000 waters (9,820 atoms): `231.4 µs/step` (`746.7 ns/day`) fixed vs `351.3 µs/step` (`491.9 ns/day`, `+119.8 µs`, `+51.8%`) 1-site full CpHMD; `390.9 µs/step` (`442.1 ns/day`, `+68.9%`) at 100 sites.
+     - 6,000 waters (18,820 atoms): `280.1 µs/step` (`616.8 ns/day`) fixed vs `393.6 µs/step` (`439.0 ns/day`, `+113.5 µs`, `+40.5%`) 1-site full CpHMD; `430.9 µs/step` (`401.0 ns/day`, `+53.8%`) at 100 sites.
+     - `nsys` confirmed **zero** extra host–device syncs during MD (`~2,800` DtoH calls across `fixed_charge`, `cph_calib_1site`, `cph_full_50sites`).
+     - **Bottleneck 1 (~70%, `~75–85 µs/step`)**: `computeNonbonded` register pressure (`cph_noconstraint_1site` `+63.9 µs` on 3,000 waters) + 120 scattered buffer ions flipping `tileHasTitratable` true on >55% of tiles (`cph_calib_1site` `+87.2 µs` vs `cph_noconstraint_1site` `+63.9 µs`).
+     - **Bottleneck 2 (~25–30%, `~30–40 µs/step`)**: ~15 tiny ConstantPH kernel launches/step (`postStepUpdate` = `+32.7 µs` on 3,000 waters, `+29.3 µs` on 6,000 waters; plus `finalizePostPme` and nonbonded helpers).
+   - **Optimization 1 Completed & Verified Locally (`openmm` `d736ff7`, unpushed)**:
+     - Restored upstream `computeNonbonded` across `CUDA`/`HIP`/`Metal`/`OpenCL` (`0.0 µs` overhead on the main nonbonded kernel) and removed `phiBuffer`/`isTitratable` args from `NonbondedUtilities`.
+     - Added standalone grid-strided `computeConstantPHDirectAndSelfPhi` (`nonbondedParameters.cc`, `CommonCalcNonbondedForce.{h,cpp}`): 64-thread workgroup per titratable atom, `blockCenter`/`blockBoundingBox` culling (`CPH_USE_BLOCK_BOUNDS`), per-titratable-atom CSR exclusions + block-range check & scaled 1-4s, and fused self/plasma accumulation.
+     - Fused `scatterTitratableCharges` + `updateScaled14Exceptions` + `updateTitratableExclusions` into single-block `scatterAndUpdateTitratableParameters`.
+     - Fixed `nsys` `cuda_gpu_kern_sum` truncation in `scripts/profile_cuda_cphmd.py` + added `top_kernels` parser.
+     - **Verified**: **95/95 tests passed** (`255.06s`, `Reference`/`CPU`/`OpenCL`/`Metal`) and Metal 3,000-water ablation (`1411.4 µs` fixed vs `1554.6 µs` `+10.1%` `cph_calib_1site`, `1551.7 µs` `+9.9%` `cph_noconstraint_1site`, `1614.8 µs` `+14.4%` `cph_full_1site`, `1702.7 µs` `+20.6%` `cph_full_50sites`, `1805.8 µs` `+27.9%` `cph_full_100sites`).
+   - **Immediate Next Steps for Clean Agent**:
+     1. **Optimization 2 (`CommonCalcConstantPHForce` kernel fusion)**: Fuse `finalizePostPme()` (`reducePhiToDvdlElec` + `evaluateLambdaForcesAndEnergies` + `reduceLambdaEnergies` $\to$ 1 single-block kernel `finalizeConstantPHPostPme`, dropping unused `energyMMDev`/`energyPHDev`/`energyDwpDev`) and `postStepUpdate()` (7 kernels $\to$ 1 single-block kernel `integrateAndConstrainLambda`) in `constantPH.cc` + `CommonCalcConstantPHForce.{h,cpp}` (rebind resized args in `rebuildParameterBuffers`). Keep Metal rules (top-of-body `LOCAL` declarations, no parens in `#if` inside parameter lists, no raw `double` literals). Rebuild (`pixi run --as-is build-openmm`) and verify **95/95 tests** (`pixi run --as-is test` outside sandbox).
+     2. **Push & Re-profile on Colab CUDA**: Push `openmm` (`origin/cphmd-aho2022`) and outer repo (`origin/main`) — **never** `upstream` — then run `pixi run profile-cuda -- --platform CUDA --n-waters 3000 6000 --steps 2000 --nsys --json-out docs/cuda_profile_report_opt.json` to measure Optimization 1 + 2 on CUDA (projected `+52%` $\to$ `~7–10%`).
+     3. **Import Running Colab Protein Benchmarks**: Once the user's running Colab job (`scripts/colab_benchmark_and_profile.sh`) finishes, import `TYR`/`CYS`/`GLU` validation + `BBL` (`1W4H`) + `HEWL` (`2LZT`) reports into `docs/` and update `HANDOFF.md` / `docs/PROGRESS.md`.
+     4. **Investigate [`NVIDIA/cuPotential`](https://github.com/NVIDIA/cuPotential) (`nv-openmm-plugin`)**: Inspect public plugin repo/headers for per-atom $\phi_i = \partial V_{\text{elec}} / \partial q_i$ exposure and device-side charge scatter hooks (decoupled `computeConstantPHDirectAndSelfPhi` already removes any dependency on `computeNonbonded`).
 6. **Workstream 6 — Optional Extensions (pH-REMD & Amber14SB Completed)**:
    - Implemented exact Metropolis pH-REMD (`omm_cph/remd.py`: `PHReplicaExchange`, `evaluate_ph_potential`, verified to $10^{-10}$ kJ/mol against `ConstantPHForce` and end-to-end across all platforms).
    - Implemented Amber ff14SB RESP charge library (`default_amber14sb_library()` in `omm_cph/parameters.py` with automatic `coulomb14_scale = 1/1.2` propagation in `ConstantPHBuilder`). *(Optional future work: calibrate Amber ff14SB + TIP3P coefficients and test `HIP` on AMD hardware.)*

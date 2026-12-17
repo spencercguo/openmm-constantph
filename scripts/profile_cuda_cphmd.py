@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -185,6 +186,38 @@ def _run_case(
     }
 
 
+def _parse_nsys_top_kernels(stdout: str, limit: int = 20) -> List[Dict[str, Any]]:
+    """Extract the top GPU kernel rows from nsys ``cuda_gpu_kern_sum`` output."""
+    idx = stdout.find("cuda_gpu_kern_sum")
+    if idx < 0:
+        return []
+    section = stdout[idx:]
+    next_sec = section.find("\n[6/7]")
+    if next_sec > 0:
+        section = section[:next_sec]
+    row_re = re.compile(
+        r"^\s*(\d+(?:\.\d+)?)\s+([\d,]+)\s+([\d,]+)\s+([\d,]+(?:\.\d+)?)\s+"
+        r"[\d,]+(?:\.\d+)?\s+[\d,]+(?:\.\d+)?\s+[\d,]+(?:\.\d+)?\s+[\d,]+(?:\.\d+)?\s+(\S.*?)\s*$"
+    )
+    kernels: List[Dict[str, Any]] = []
+    for line in section.splitlines():
+        m = row_re.match(line)
+        if not m:
+            continue
+        kernels.append(
+            {
+                "name": m.group(5),
+                "time_pct": float(m.group(1)),
+                "total_ns": int(m.group(2).replace(",", "")),
+                "instances": int(m.group(3).replace(",", "")),
+                "avg_ns": float(m.group(4).replace(",", "")),
+            }
+        )
+        if len(kernels) >= limit:
+            break
+    return kernels
+
+
 def _run_nsys_capture(
     script_path: Path,
     mode: str,
@@ -222,11 +255,16 @@ def _run_nsys_capture(
             mode,
         ]
         proc = subprocess.run(cmd, capture_output=True, text=True, check=False)
+        kern_idx = proc.stdout.find("[5/7]")
+        if kern_idx < 0:
+            kern_idx = proc.stdout.find("cuda_gpu_kern_sum")
+        stdout_tail = proc.stdout[kern_idx:] if kern_idx >= 0 else proc.stdout[-32000:]
         return {
             "available": True,
             "mode": mode,
             "returncode": proc.returncode,
-            "stdout_tail": proc.stdout[-12000:],
+            "top_kernels": _parse_nsys_top_kernels(proc.stdout, limit=20),
+            "stdout_tail": stdout_tail,
             "stderr_tail": proc.stderr[-2000:],
         }
 
