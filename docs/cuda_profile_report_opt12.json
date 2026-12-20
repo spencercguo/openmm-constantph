@@ -1,0 +1,853 @@
+{
+  "platform": "CUDA",
+  "dt_ps": 0.002,
+  "cutoff_nm": 1.2,
+  "warmup_steps": 200,
+  "prod_steps": 2000,
+  "boxes": {
+    "3000": {
+      "results": {
+        "fixed_charge": {
+          "mode": "fixed_charge",
+          "n_waters": 3000,
+          "n_atoms": 9820,
+          "n_sites": 0,
+          "calibration_mode": false,
+          "use_charge_constraints": false,
+          "prod_steps": 2000,
+          "elapsed_s": 0.45180420700000923,
+          "us_per_step": 225.9021035000046,
+          "ns_per_day": 764.933116260232,
+          "delta_us_per_step": 0.0,
+          "overhead_pct": 0.0
+        },
+        "cph_calib_1site": {
+          "mode": "cph_calib_1site",
+          "n_waters": 3000,
+          "n_atoms": 9820,
+          "n_sites": 1,
+          "calibration_mode": true,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 0.644826782999985,
+          "us_per_step": 322.4133914999925,
+          "ns_per_day": 535.9578868485182,
+          "delta_us_per_step": 96.51128799998787,
+          "overhead_pct": 42.722615905161724
+        },
+        "cph_calib_50sites": {
+          "mode": "cph_calib_50sites",
+          "n_waters": 3000,
+          "n_atoms": 9820,
+          "n_sites": 50,
+          "calibration_mode": true,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 0.6807787470000335,
+          "us_per_step": 340.38937350001675,
+          "ns_per_day": 507.6539206356614,
+          "delta_us_per_step": 114.48727000001213,
+          "overhead_pct": 50.68003716043742
+        },
+        "cph_noconstraint_1site": {
+          "mode": "cph_noconstraint_1site",
+          "n_waters": 3000,
+          "n_atoms": 9820,
+          "n_sites": 1,
+          "calibration_mode": false,
+          "use_charge_constraints": false,
+          "prod_steps": 2000,
+          "elapsed_s": 0.5848184449999962,
+          "us_per_step": 292.4092224999981,
+          "ns_per_day": 590.9526331714832,
+          "delta_us_per_step": 66.50711899999351,
+          "overhead_pct": 29.440681591524953
+        },
+        "cph_full_1site": {
+          "mode": "cph_full_1site",
+          "n_waters": 3000,
+          "n_atoms": 9820,
+          "n_sites": 1,
+          "calibration_mode": false,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 0.6879971559999944,
+          "us_per_step": 343.9985779999972,
+          "ns_per_day": 502.3276578777061,
+          "delta_us_per_step": 118.09647449999261,
+          "overhead_pct": 52.27772237189027
+        },
+        "cph_full_10sites": {
+          "mode": "cph_full_10sites",
+          "n_waters": 3000,
+          "n_atoms": 9820,
+          "n_sites": 10,
+          "calibration_mode": false,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 0.7013186589999805,
+          "us_per_step": 350.65932949999024,
+          "ns_per_day": 492.7859761963208,
+          "delta_us_per_step": 124.75722599998562,
+          "overhead_pct": 55.226234757031854
+        },
+        "cph_full_50sites": {
+          "mode": "cph_full_50sites",
+          "n_waters": 3000,
+          "n_atoms": 9820,
+          "n_sites": 50,
+          "calibration_mode": false,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 0.7865720480000391,
+          "us_per_step": 393.28602400001955,
+          "ns_per_day": 439.37488101532796,
+          "delta_us_per_step": 167.38392050001494,
+          "overhead_pct": 74.09577773144176
+        },
+        "cph_full_100sites": {
+          "mode": "cph_full_100sites",
+          "n_waters": 3000,
+          "n_atoms": 9820,
+          "n_sites": 100,
+          "calibration_mode": false,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 0.9707468189999986,
+          "us_per_step": 485.3734094999993,
+          "ns_per_day": 356.0145583129647,
+          "delta_us_per_step": 259.4713059999947,
+          "overhead_pct": 114.86006636498158
+        }
+      },
+      "decomposition": {
+        "fixed_us_per_step": 225.9021035000046,
+        "phi_gather_1site_us": 96.51128799998787,
+        "lambda_update_and_scatter_1site_us": 21.58518650000474,
+        "charge_constraint_1site_us": 51.5893554999991,
+        "marginal_per_site_us": 1.428028601010122
+      }
+    },
+    "6000": {
+      "results": {
+        "fixed_charge": {
+          "mode": "fixed_charge",
+          "n_waters": 6000,
+          "n_atoms": 18820,
+          "n_sites": 0,
+          "calibration_mode": false,
+          "use_charge_constraints": false,
+          "prod_steps": 2000,
+          "elapsed_s": 0.544420486999968,
+          "us_per_step": 272.210243499984,
+          "ns_per_day": 634.8034437580236,
+          "delta_us_per_step": 0.0,
+          "overhead_pct": 0.0
+        },
+        "cph_calib_1site": {
+          "mode": "cph_calib_1site",
+          "n_waters": 6000,
+          "n_atoms": 18820,
+          "n_sites": 1,
+          "calibration_mode": true,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 0.7044638059999784,
+          "us_per_step": 352.2319029999892,
+          "ns_per_day": 490.5858854017698,
+          "delta_us_per_step": 80.02165950000517,
+          "overhead_pct": 29.397005223284285
+        },
+        "cph_calib_50sites": {
+          "mode": "cph_calib_50sites",
+          "n_waters": 6000,
+          "n_atoms": 18820,
+          "n_sites": 50,
+          "calibration_mode": true,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 0.7481853699999874,
+          "us_per_step": 374.0926849999937,
+          "ns_per_day": 461.9176127434914,
+          "delta_us_per_step": 101.88244150000969,
+          "overhead_pct": 37.42784995525552
+        },
+        "cph_noconstraint_1site": {
+          "mode": "cph_noconstraint_1site",
+          "n_waters": 6000,
+          "n_atoms": 18820,
+          "n_sites": 1,
+          "calibration_mode": false,
+          "use_charge_constraints": false,
+          "prod_steps": 2000,
+          "elapsed_s": 0.6507841579999649,
+          "us_per_step": 325.39207899998246,
+          "ns_per_day": 531.0516486174494,
+          "delta_us_per_step": 53.18183549999844,
+          "overhead_pct": 19.537044167113265
+        },
+        "cph_full_1site": {
+          "mode": "cph_full_1site",
+          "n_waters": 6000,
+          "n_atoms": 18820,
+          "n_sites": 1,
+          "calibration_mode": false,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 0.7365080939999871,
+          "us_per_step": 368.25404699999353,
+          "ns_per_day": 469.2412789695779,
+          "delta_us_per_step": 96.04380350000952,
+          "overhead_pct": 35.282949776287595
+        },
+        "cph_full_10sites": {
+          "mode": "cph_full_10sites",
+          "n_waters": 6000,
+          "n_atoms": 18820,
+          "n_sites": 10,
+          "calibration_mode": false,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 0.7503569310000557,
+          "us_per_step": 375.17846550002787,
+          "ns_per_day": 460.5808059097869,
+          "delta_us_per_step": 102.96822200004385,
+          "overhead_pct": 37.826725650039656
+        },
+        "cph_full_50sites": {
+          "mode": "cph_full_50sites",
+          "n_waters": 6000,
+          "n_atoms": 18820,
+          "n_sites": 50,
+          "calibration_mode": false,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 0.8476239149999856,
+          "us_per_step": 423.8119574999928,
+          "ns_per_day": 407.72799573500225,
+          "delta_us_per_step": 151.60171400000877,
+          "overhead_pct": 55.69287623080123
+        },
+        "cph_full_100sites": {
+          "mode": "cph_full_100sites",
+          "n_waters": 6000,
+          "n_atoms": 18820,
+          "n_sites": 100,
+          "calibration_mode": false,
+          "use_charge_constraints": true,
+          "prod_steps": 2000,
+          "elapsed_s": 1.0353771649999999,
+          "us_per_step": 517.6885824999999,
+          "ns_per_day": 333.7914063422483,
+          "delta_us_per_step": 245.47833900001592,
+          "overhead_pct": 90.17968458634817
+        }
+      },
+      "decomposition": {
+        "fixed_us_per_step": 272.210243499984,
+        "phi_gather_1site_us": 80.02165950000517,
+        "lambda_update_and_scatter_1site_us": 16.022144000004346,
+        "charge_constraint_1site_us": 42.861968000011075,
+        "marginal_per_site_us": 1.5094397525253171
+      }
+    }
+  },
+  "nsys": {
+    "fixed_charge": {
+      "available": true,
+      "mode": "fixed_charge",
+      "returncode": 0,
+      "top_kernels": [
+        {
+          "name": "computeNonbonded",
+          "time_pct": 33.0,
+          "total_ns": 86164245,
+          "instances": 1059,
+          "avg_ns": 81363.8
+        },
+        {
+          "name": "findBlocksWithInteractions",
+          "time_pct": 21.0,
+          "total_ns": 54827310,
+          "instances": 1059,
+          "avg_ns": 51772.7
+        },
+        {
+          "name": "gridSpreadCharge",
+          "time_pct": 7.2,
+          "total_ns": 18727365,
+          "instances": 1059,
+          "avg_ns": 17684.0
+        },
+        {
+          "name": "void regular_fft<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)32, (unsign\u2026",
+          "time_pct": 5.9,
+          "total_ns": 15496291,
+          "instances": 4236,
+          "avg_ns": 3658.2
+        },
+        {
+          "name": "findBlockBounds",
+          "time_pct": 4.9,
+          "total_ns": 12877091,
+          "instances": 1059,
+          "avg_ns": 12159.7
+        },
+        {
+          "name": "gridInterpolateForce",
+          "time_pct": 2.7,
+          "total_ns": 7080835,
+          "instances": 1059,
+          "avg_ns": 6686.3
+        },
+        {
+          "name": "computeBondedForces",
+          "time_pct": 2.3,
+          "total_ns": 6006050,
+          "instances": 1059,
+          "avg_ns": 5671.4
+        },
+        {
+          "name": "sortShortList2",
+          "time_pct": 2.3,
+          "total_ns": 5968097,
+          "instances": 1059,
+          "avg_ns": 5635.6
+        },
+        {
+          "name": "void regular_fft_r2c<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026",
+          "time_pct": 1.9,
+          "total_ns": 4908928,
+          "instances": 1059,
+          "avg_ns": 4635.4
+        },
+        {
+          "name": "updateDirBeta",
+          "time_pct": 1.5,
+          "total_ns": 3987075,
+          "instances": 1920,
+          "avg_ns": 2076.6
+        },
+        {
+          "name": "updateDirAlpha",
+          "time_pct": 1.5,
+          "total_ns": 3985442,
+          "instances": 1920,
+          "avg_ns": 2075.8
+        },
+        {
+          "name": "void regular_fft_c2r<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026",
+          "time_pct": 1.5,
+          "total_ns": 3969249,
+          "instances": 1059,
+          "avg_ns": 3748.1
+        },
+        {
+          "name": "sortBuckets",
+          "time_pct": 1.5,
+          "total_ns": 3818849,
+          "instances": 265,
+          "avg_ns": 14410.8
+        },
+        {
+          "name": "computeSortKeys",
+          "time_pct": 0.8,
+          "total_ns": 2012896,
+          "instances": 1059,
+          "avg_ns": 1900.8
+        },
+        {
+          "name": "reciprocalConvolution",
+          "time_pct": 0.7,
+          "total_ns": 1892512,
+          "instances": 1059,
+          "avg_ns": 1787.1
+        },
+        {
+          "name": "sortBoxData",
+          "time_pct": 0.7,
+          "total_ns": 1890659,
+          "instances": 1059,
+          "avg_ns": 1785.3
+        },
+        {
+          "name": "computeRange",
+          "time_pct": 0.7,
+          "total_ns": 1760418,
+          "instances": 265,
+          "avg_ns": 6643.1
+        },
+        {
+          "name": "clearThreeBuffers",
+          "time_pct": 0.6,
+          "total_ns": 1624577,
+          "instances": 1059,
+          "avg_ns": 1534.1
+        },
+        {
+          "name": "lineSearchStep",
+          "time_pct": 0.6,
+          "total_ns": 1593504,
+          "instances": 848,
+          "avg_ns": 1879.1
+        },
+        {
+          "name": "reduceEnergy",
+          "time_pct": 0.5,
+          "total_ns": 1333984,
+          "instances": 454,
+          "avg_ns": 2938.3
+        }
+      ],
+      "stdout_tail": "[5/7] Executing 'cuda_gpu_kern_sum' stats report\n\n Time (%)  Total Time (ns)  Instances  Avg (ns)  Med (ns)  Min (ns)  Max (ns)  StdDev (ns)                                                  Name                                                \n --------  ---------------  ---------  --------  --------  --------  --------  -----------  ----------------------------------------------------------------------------------------------------\n     33.0       86,164,245      1,059  81,363.8  79,968.0    14,720   105,600      6,044.4  computeNonbonded                                                                                    \n     21.0       54,827,310      1,059  51,772.7   1,472.0     1,248   314,464    100,419.7  findBlocksWithInteractions                                                                          \n      7.2       18,727,365      1,059  17,684.0  17,632.0    16,128    60,096      1,525.1  gridSpreadCharge                                                                                    \n      5.9       15,496,291      4,236   3,658.2   2,624.0     2,528    50,176      5,437.2  void regular_fft<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)32, (unsign\u2026\n      4.9       12,877,091      1,059  12,159.7   7,936.0     7,232    20,064      5,525.3  findBlockBounds                                                                                     \n      2.7        7,080,835      1,059   6,686.3   5,440.0     4,704    53,184      5,805.3  gridInterpolateForce                                                                                \n      2.3        6,006,050      1,059   5,671.4   5,088.0     4,576    16,832      2,100.2  computeBondedForces                                                                                 \n      2.3        5,968,097      1,059   5,635.6   5,280.0     5,184     7,520        570.3  sortShortList2                                                                                      \n      1.9        4,908,928      1,059   4,635.4   2,368.0     2,304    47,904      9,081.4  void regular_fft_r2c<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026\n      1.5        3,987,075      1,920   2,076.6   2,080.0     2,048     2,112         17.8  updateDirBeta                                                                                       \n      1.5        3,985,442      1,920   2,075.8   2,080.0     2,048     2,144         18.9  updateDirAlpha                                                                                      \n      1.5        3,969,249      1,059   3,748.1   2,496.0     2,368    36,288      5,183.3  void regular_fft_c2r<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026\n      1.5        3,818,849        265  14,410.8  11,936.0     8,320    29,760      5,273.3  sortBuckets                                                                                         \n      0.8        2,012,896      1,059   1,900.8   1,792.0     1,568     5,408        320.6  computeSortKeys                                                                                     \n      0.7        1,892,512      1,059   1,787.1   1,568.0     1,472    31,136      1,665.1  reciprocalConvolution                                                                               \n      0.7        1,890,659      1,059   1,785.3   1,760.0     1,664     2,273         95.1  sortBoxData                                                                                         \n      0.7        1,760,418        265   6,643.1   6,656.0     5,984    10,912        864.3  computeRange                                                                                        \n      0.6        1,624,577      1,059   1,534.1   1,536.0     1,472     1,600         19.0  clearThreeBuffers                                                                                   \n      0.6        1,593,504        848   1,879.1   1,888.0     1,824     2,048         36.9  lineSearchStep                                                                                      \n      0.5        1,333,984        454   2,938.3   2,944.0     2,912     2,976         14.5  reduceEnergy                                                                                        \n      0.5        1,288,480        265   4,862.2   4,960.0     4,352     5,376        372.5  assignElementsToBuckets                                                                             \n      0.5        1,213,440        452   2,684.6   2,688.0     2,560     2,848         50.8  getConstraintEnergyForces                                                                           \n      0.5        1,181,760        600   1,969.6   1,952.0     1,888     2,048         32.1  integrateLangevinMiddlePart3                                                                        \n      0.5        1,179,008        602   1,958.5   1,952.0     1,888     2,112         36.9  applyShakeToPositions                                                                               \n      0.4        1,126,914        602   1,872.0   1,856.0     1,792     1,952         34.8  applySettleToPositions                                                                              \n      0.4        1,121,344        601   1,865.8   1,856.0     1,824     1,952         31.5  applyShakeToVelocities                                                                              \n      0.4        1,049,120        600   1,748.5   1,760.0     1,696     1,824         24.8  integrateLangevinMiddlePart2                                                                        \n      0.4        1,048,768        600   1,747.9   1,760.0     1,696     1,920         28.8  integrateLangevinMiddlePart1                                                                        \n      0.4        1,037,824        601   1,726.8   1,728.0     1,664     1,792         27.8  applySettleToVelocities                                                                             \n      0.4          986,848        400   2,467.1   2,464.0     2,432     2,624         16.4  lineSearchSetup                                                                                     \n      0.4          967,777        448   2,160.2   2,208.0     1,696     2,240        144.7  lineSearchDot                                                                                       \n      0.3          880,416        396   2,223.3   2,208.0     2,176     2,336         19.2  getScale                                                                                            \n      0.3          852,512        454   1,877.8   1,824.0     1,792     3,296        191.0  gridEvaluateEnergy                                                                                  \n      0.3          823,392        396   2,079.3   2,080.0     2,048     2,112         15.3  scaleDir                                                                                            \n      0.3          813,376        396   2,054.0   2,048.0     2,016     2,176         16.9  reinitializeDir                                                                                     \n      0.3          762,528        452   1,687.0   1,696.0     1,632     1,760         23.5  convertForces                                                                                       \n      0.3          725,056        396   1,830.9   1,824.0     1,760     1,920         31.7  getDiff                                                                                             \n      0.3          682,656        455   1,500.3   1,504.0     1,472     1,536         17.0  restorePos                                                                                          \n      0.3          669,888        396   1,691.6   1,696.0     1,664     1,728         15.8  updateDirFinal                                                                                      \n      0.2          639,584        454   1,408.8   1,408.0     1,376     1,440         11.7  addEnergy                                                                                           \n      0.2          600,448        448   1,340.3   1,344.0     1,312     1,376         11.7  lineSearchContinue                                                                                  \n      0.2          443,648        265   1,674.1   1,664.0     1,600     1,760         26.7  copyDataToBuckets                                                                                   \n      0.2          433,152        265   1,634.5   1,632.0     1,568     1,728         29.7  computeBucketPositions                                                                              \n      0.2          399,136        265   1,506.2   1,472.0     1,440     1,792         63.5  findAtomGridIndex                                                                                   \n      0.1          296,320        150   1,975.5   1,984.0     1,920     2,048         24.8  generateRandomNumbers                                                                               \n      0.0           43,744          4  10,936.0  10,912.0    10,880    11,040         71.0  gradNorm                                                                                            \n      0.0           22,816          4   5,704.0   5,712.0     5,600     5,792         88.1  getConstraintError                                                                                  \n      0.0            8,160          7   1,165.7   1,088.0     1,024     1,440        179.9  clearBuffer                                                                                         \n      0.0            6,432          4   1,608.0   1,600.0     1,600     1,632         16.0  initializeDir                                                                                       \n      0.0            3,872          3   1,290.7   1,280.0     1,248     1,344         48.9  copyFloatBuffer                                                                                     \n      0.0            2,784          2   1,392.0   1,392.0     1,376     1,408         22.6  applyPositionDeltas                                                                                 \n      0.0            2,560          1   2,560.0   2,560.0     2,560     2,560          0.0  recordInitialPos                                                                                    \n      0.0            1,792          1   1,792.0   1,792.0     1,792     1,792          0.0  computeParameters                                                                                   \n      0.0            1,472          1   1,472.0   1,472.0     1,472     1,472          0.0  computeExclusionParameters                                                                          \n\n[6/7] Executing 'cuda_gpu_mem_time_sum' stats report\n\n Time (%)  Total Time (ns)  Count  Avg (ns)  Med (ns)  Min (ns)  Max (ns)   StdDev (ns)            Operation           \n --------  ---------------  -----  --------  --------  --------  ---------  -----------  ------------------------------\n     53.0        3,594,976  2,826   1,272.1   1,216.0     1,184     18,880        749.9  [CUDA memcpy Device-to-Host]  \n     27.5        1,867,616     51  36,619.9   3,168.0       352  1,582,336    220,878.3  [CUDA memcpy Host-to-Device]  \n     19.5        1,324,225  1,061   1,248.1   1,216.0     1,024      1,568         97.6  [CUDA memcpy Device-to-Device]\n\n[7/7] Executing 'cuda_gpu_mem_size_sum' stats report\n\n Total (MB)  Count  Avg (MB)  Med (MB)  Min (MB)  Max (MB)  StdDev (MB)            Operation           \n ----------  -----  --------  --------  --------  --------  -----------  ------------------------------\n      9.754     51     0.191     0.024     0.000     6.968        0.971  [CUDA memcpy Host-to-Device]  \n      1.612  2,826     0.001     0.000     0.000     0.236        0.009  [CUDA memcpy Device-to-Host]  \n      1.536  1,061     0.001     0.001     0.001     0.118        0.005  [CUDA memcpy Device-to-Device]\n\nGenerated:\n\t/tmp/cph_nsys_1ya55kns/prof_fixed_charge.nsys-rep\n\t/tmp/cph_nsys_1ya55kns/prof_fixed_charge.sqlite\n",
+      "stderr_tail": "SKIPPED: /tmp/cph_nsys_1ya55kns/prof_fixed_charge.sqlite does not contain NV Tools Extension (NVTX) data.\n"
+    },
+    "cph_calib_1site": {
+      "available": true,
+      "mode": "cph_calib_1site",
+      "returncode": 0,
+      "top_kernels": [
+        {
+          "name": "computeNonbonded",
+          "time_pct": 24.4,
+          "total_ns": 102010212,
+          "instances": 1248,
+          "avg_ns": 81739.0
+        },
+        {
+          "name": "finalizeConstantPHPostPme",
+          "time_pct": 24.2,
+          "total_ns": 101479585,
+          "instances": 1248,
+          "avg_ns": 81313.8
+        },
+        {
+          "name": "findBlocksWithInteractions",
+          "time_pct": 12.2,
+          "total_ns": 51124469,
+          "instances": 1248,
+          "avg_ns": 40965.1
+        },
+        {
+          "name": "gridSpreadCharge",
+          "time_pct": 5.4,
+          "total_ns": 22400677,
+          "instances": 1248,
+          "avg_ns": 17949.3
+        },
+        {
+          "name": "computeConstantPHDirectAndSelfPhi",
+          "time_pct": 4.9,
+          "total_ns": 20516712,
+          "instances": 1248,
+          "avg_ns": 16439.7
+        },
+        {
+          "name": "void regular_fft<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)32, (unsign\u2026",
+          "time_pct": 4.5,
+          "total_ns": 18801510,
+          "instances": 4992,
+          "avg_ns": 3766.3
+        },
+        {
+          "name": "findBlockBounds",
+          "time_pct": 3.4,
+          "total_ns": 14160998,
+          "instances": 1248,
+          "avg_ns": 11347.0
+        },
+        {
+          "name": "gridInterpolateForce",
+          "time_pct": 2.3,
+          "total_ns": 9427009,
+          "instances": 1248,
+          "avg_ns": 7553.7
+        },
+        {
+          "name": "computeBondedForces",
+          "time_pct": 1.8,
+          "total_ns": 7553473,
+          "instances": 1248,
+          "avg_ns": 6052.5
+        },
+        {
+          "name": "sortShortList2",
+          "time_pct": 1.6,
+          "total_ns": 6799745,
+          "instances": 1248,
+          "avg_ns": 5448.5
+        },
+        {
+          "name": "void regular_fft_r2c<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026",
+          "time_pct": 1.5,
+          "total_ns": 6186144,
+          "instances": 1248,
+          "avg_ns": 4956.8
+        },
+        {
+          "name": "sortBuckets",
+          "time_pct": 1.1,
+          "total_ns": 4689954,
+          "instances": 312,
+          "avg_ns": 15031.9
+        },
+        {
+          "name": "void regular_fft_c2r<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026",
+          "time_pct": 1.1,
+          "total_ns": 4539969,
+          "instances": 1248,
+          "avg_ns": 3637.8
+        },
+        {
+          "name": "updateDirBeta",
+          "time_pct": 1.0,
+          "total_ns": 4306177,
+          "instances": 2070,
+          "avg_ns": 2080.3
+        },
+        {
+          "name": "updateDirAlpha",
+          "time_pct": 1.0,
+          "total_ns": 4302818,
+          "instances": 2070,
+          "avg_ns": 2078.7
+        },
+        {
+          "name": "computeSortKeys",
+          "time_pct": 0.6,
+          "total_ns": 2358816,
+          "instances": 1248,
+          "avg_ns": 1890.1
+        },
+        {
+          "name": "sortBoxData",
+          "time_pct": 0.5,
+          "total_ns": 2196096,
+          "instances": 1248,
+          "avg_ns": 1759.7
+        },
+        {
+          "name": "reciprocalConvolution",
+          "time_pct": 0.5,
+          "total_ns": 2095233,
+          "instances": 1248,
+          "avg_ns": 1678.9
+        },
+        {
+          "name": "lineSearchStep",
+          "time_pct": 0.5,
+          "total_ns": 2006658,
+          "instances": 1070,
+          "avg_ns": 1875.4
+        },
+        {
+          "name": "computeRange",
+          "time_pct": 0.5,
+          "total_ns": 2002147,
+          "instances": 312,
+          "avg_ns": 6417.1
+        }
+      ],
+      "stdout_tail": "[5/7] Executing 'cuda_gpu_kern_sum' stats report\n\n Time (%)  Total Time (ns)  Instances  Avg (ns)  Med (ns)  Min (ns)  Max (ns)  StdDev (ns)                                                  Name                                                \n --------  ---------------  ---------  --------  --------  --------  --------  -----------  ----------------------------------------------------------------------------------------------------\n     24.4      102,010,212      1,248  81,739.0  79,728.0    14,816   103,072      5,829.2  computeNonbonded                                                                                    \n     24.2      101,479,585      1,248  81,313.8  81,312.0    81,248    82,144         41.4  finalizeConstantPHPostPme                                                                           \n     12.2       51,124,469      1,248  40,965.1   1,440.0     1,376   297,440     90,352.6  findBlocksWithInteractions                                                                          \n      5.4       22,400,677      1,248  17,949.3  17,632.0    16,512    63,968      2,903.2  gridSpreadCharge                                                                                    \n      4.9       20,516,712      1,248  16,439.7  15,552.0    15,008    19,296      1,302.1  computeConstantPHDirectAndSelfPhi                                                                   \n      4.5       18,801,510      4,992   3,766.3   2,592.0     2,464    47,808      5,640.3  void regular_fft<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)32, (unsign\u2026\n      3.4       14,160,998      1,248  11,347.0   7,328.0     7,232    19,712      5,303.6  findBlockBounds                                                                                     \n      2.3        9,427,009      1,248   7,553.7   6,720.0     5,632    54,912      4,528.8  gridInterpolateForce                                                                                \n      1.8        7,553,473      1,248   6,052.5   5,344.0     4,640    17,184      2,460.1  computeBondedForces                                                                                 \n      1.6        6,799,745      1,248   5,448.5   5,280.0     5,184     7,232        386.0  sortShortList2                                                                                      \n      1.5        6,186,144      1,248   4,956.8   2,336.0     2,304    46,848      9,824.7  void regular_fft_r2c<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026\n      1.1        4,689,954        312  15,031.9  18,896.0     8,288    29,568      5,451.7  sortBuckets                                                                                         \n      1.1        4,539,969      1,248   3,637.8   2,400.0     2,368    37,120      4,612.8  void regular_fft_c2r<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026\n      1.0        4,306,177      2,070   2,080.3   2,080.0     2,048     2,144         18.4  updateDirBeta                                                                                       \n      1.0        4,302,818      2,070   2,078.7   2,080.0     2,048     2,144         18.4  updateDirAlpha                                                                                      \n      0.6        2,358,816      1,248   1,890.1   1,792.0     1,600     5,504        394.7  computeSortKeys                                                                                     \n      0.5        2,196,096      1,248   1,759.7   1,760.0     1,664     2,272         50.4  sortBoxData                                                                                         \n      0.5        2,095,233      1,248   1,678.9   1,568.0     1,472     4,576        328.2  reciprocalConvolution                                                                               \n      0.5        2,006,658      1,070   1,875.4   1,888.0     1,792     2,112         36.1  lineSearchStep                                                                                      \n      0.5        2,002,147        312   6,417.1   6,224.0     5,952    10,176        590.6  computeRange                                                                                        \n      0.5        1,989,312      1,248   1,594.0   1,600.0     1,536     1,632         14.9  clearFourBuffers                                                                                    \n      0.5        1,904,737        643   2,962.3   2,976.0     2,944     3,008         16.7  reduceEnergy                                                                                        \n      0.4        1,744,289        641   2,721.2   2,720.0     2,592     2,848         49.6  getConstraintEnergyForces                                                                           \n      0.4        1,513,857        312   4,852.1   4,656.0     4,384     5,408        335.2  assignElementsToBuckets                                                                             \n      0.3        1,335,968        638   2,094.0   2,176.0     1,600     2,208        194.3  lineSearchDot                                                                                       \n      0.3        1,311,520        642   2,042.9   2,016.0     1,984     6,752        399.2  addConstantPHEwaldEnergy                                                                            \n      0.3        1,226,240        643   1,907.1   1,824.0     1,792     3,296        269.7  gridEvaluateEnergy                                                                                  \n      0.3        1,165,472        600   1,942.5   1,952.0     1,920     1,984         16.4  integrateLangevinMiddlePart3                                                                        \n      0.3        1,162,144        602   1,930.5   1,920.0     1,600     2,016         24.1  applyShakeToPositions                                                                               \n      0.3        1,123,393        602   1,866.1   1,856.0     1,824     1,920         18.9  applySettleToPositions                                                                              \n      0.3        1,103,360        601   1,835.9   1,824.0     1,824     1,952         18.3  applyShakeToVelocities                                                                              \n      0.3        1,077,696        641   1,681.3   1,696.0     1,632     1,760         21.4  convertForces                                                                                       \n      0.3        1,062,304        434   2,447.7   2,432.0     2,400     2,592         18.5  lineSearchSetup                                                                                     \n      0.2        1,035,745        600   1,726.2   1,728.0     1,696     1,952         19.6  integrateLangevinMiddlePart1                                                                        \n      0.2        1,034,656        600   1,724.4   1,728.0     1,664     1,760         18.2  integrateLangevinMiddlePart2                                                                        \n      0.2        1,025,440        601   1,706.2   1,696.0     1,664     1,760         17.0  applySettleToVelocities                                                                             \n      0.2          971,649        645   1,506.4   1,504.0     1,472     1,568         14.6  restorePos                                                                                          \n      0.2          956,832        429   2,230.4   2,240.0     2,176     2,400         18.3  getScale                                                                                            \n      0.2          903,008        643   1,404.4   1,408.0     1,344     1,440         12.5  addEnergy                                                                                           \n      0.2          894,241        429   2,084.5   2,080.0     2,048     2,112         16.0  scaleDir                                                                                            \n      0.2          883,808        429   2,060.2   2,048.0     2,016     2,272         19.3  reinitializeDir                                                                                     \n      0.2          849,888        638   1,332.1   1,344.0     1,312     1,376         16.1  lineSearchContinue                                                                                  \n      0.2          784,449        429   1,828.6   1,824.0     1,760     1,888         34.4  getDiff                                                                                             \n      0.2          724,864        429   1,689.7   1,696.0     1,632     1,728         15.5  updateDirFinal                                                                                      \n      0.1          520,256        312   1,667.5   1,664.0     1,600     1,824         28.5  copyDataToBuckets                                                                                   \n      0.1          502,848        312   1,611.7   1,600.0     1,536     1,760         25.7  computeBucketPositions                                                                              \n      0.1          459,905        312   1,474.1   1,472.0     1,408     1,760         43.4  findAtomGridIndex                                                                                   \n      0.1          293,856        150   1,959.0   1,952.0     1,920     2,016         18.1  generateRandomNumbers                                                                               \n      0.0           54,720          5  10,944.0  10,912.0    10,912    11,072         71.6  gradNorm                                                                                            \n      0.0           28,512          5   5,702.4   5,696.0     5,664     5,760         41.7  getConstraintError                                                                                  \n      0.0           19,457         18   1,080.9   1,024.0       992     1,440        124.0  clearBuffer                                                                                         \n      0.0            8,096          5   1,619.2   1,632.0     1,600     1,632         17.5  initializeDir                                                                                       \n      0.0            3,872          3   1,290.7   1,280.0     1,248     1,344         48.9  copyFloatBuffer                                                                                     \n      0.0            2,816          2   1,408.0   1,408.0     1,408     1,408          0.0  applyPositionDeltas                                                                                 \n      0.0            2,624          1   2,624.0   2,624.0     2,624     2,624          0.0  recordInitialPos                                                                                    \n      0.0            2,496          1   2,496.0   2,496.0     2,496     2,496          0.0  computePlasmaCorrection                                                                             \n      0.0            1,984          1   1,984.0   1,984.0     1,984     1,984          0.0  computeParameters                                                                                   \n      0.0            1,504          1   1,504.0   1,504.0     1,504     1,504          0.0  computeExclusionParameters                                                                          \n\n[6/7] Executing 'cuda_gpu_mem_time_sum' stats report\n\n Time (%)  Total Time (ns)  Count  Avg (ns)  Med (ns)  Min (ns)  Max (ns)   StdDev (ns)            Operation           \n --------  ---------------  -----  --------  --------  --------  ---------  -----------  ------------------------------\n     56.8        4,592,802  3,618   1,269.4   1,216.0     1,184     18,816        698.1  [CUDA memcpy Device-to-Host]  \n     24.2        1,960,416    131  14,965.0     384.0       320  1,583,968    138,239.0  [CUDA memcpy Host-to-Device]  \n     19.0        1,537,568  1,253   1,227.1   1,184.0       992      1,568         93.5  [CUDA memcpy Device-to-Device]\n\n[7/7] Executing 'cuda_gpu_mem_size_sum' stats report\n\n Total (MB)  Count  Avg (MB)  Med (MB)  Min (MB)  Max (MB)  StdDev (MB)            Operation           \n ----------  -----  --------  --------  --------  --------  -----------  ------------------------------\n     10.333    131     0.079     0.001     0.000     6.968        0.609  [CUDA memcpy Host-to-Device]  \n      1.895  3,618     0.001     0.000     0.000     0.236        0.009  [CUDA memcpy Device-to-Host]  \n      1.886  1,253     0.002     0.001     0.000     0.118        0.006  [CUDA memcpy Device-to-Device]\n\nGenerated:\n\t/tmp/cph_nsys_z2fb1y0x/prof_cph_calib_1site.nsys-rep\n\t/tmp/cph_nsys_z2fb1y0x/prof_cph_calib_1site.sqlite\n",
+      "stderr_tail": "SKIPPED: /tmp/cph_nsys_z2fb1y0x/prof_cph_calib_1site.sqlite does not contain NV Tools Extension (NVTX) data.\n"
+    },
+    "cph_full_1site": {
+      "available": true,
+      "mode": "cph_full_1site",
+      "returncode": 0,
+      "top_kernels": [
+        {
+          "name": "finalizeConstantPHPostPme",
+          "time_pct": 23.2,
+          "total_ns": 87405985,
+          "instances": 1060,
+          "avg_ns": 82458.5
+        },
+        {
+          "name": "computeNonbonded",
+          "time_pct": 23.1,
+          "total_ns": 86974850,
+          "instances": 1060,
+          "avg_ns": 82051.7
+        },
+        {
+          "name": "findBlocksWithInteractions",
+          "time_pct": 13.1,
+          "total_ns": 49419986,
+          "instances": 1060,
+          "avg_ns": 46622.6
+        },
+        {
+          "name": "gridSpreadCharge",
+          "time_pct": 5.1,
+          "total_ns": 19075177,
+          "instances": 1060,
+          "avg_ns": 17995.5
+        },
+        {
+          "name": "computeConstantPHDirectAndSelfPhi",
+          "time_pct": 4.7,
+          "total_ns": 17604453,
+          "instances": 1060,
+          "avg_ns": 16608.0
+        },
+        {
+          "name": "void regular_fft<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)32, (unsign\u2026",
+          "time_pct": 4.1,
+          "total_ns": 15599910,
+          "instances": 4240,
+          "avg_ns": 3679.2
+        },
+        {
+          "name": "findBlockBounds",
+          "time_pct": 3.4,
+          "total_ns": 12839844,
+          "instances": 1060,
+          "avg_ns": 12113.1
+        },
+        {
+          "name": "integrateAndConstrainLambda",
+          "time_pct": 2.8,
+          "total_ns": 10633764,
+          "instances": 600,
+          "avg_ns": 17722.9
+        },
+        {
+          "name": "gridInterpolateForce",
+          "time_pct": 2.1,
+          "total_ns": 7750112,
+          "instances": 1060,
+          "avg_ns": 7311.4
+        },
+        {
+          "name": "computeBondedForces",
+          "time_pct": 1.7,
+          "total_ns": 6531202,
+          "instances": 1060,
+          "avg_ns": 6161.5
+        },
+        {
+          "name": "void regular_fft_r2c<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026",
+          "time_pct": 1.6,
+          "total_ns": 5930946,
+          "instances": 1060,
+          "avg_ns": 5595.2
+        },
+        {
+          "name": "sortShortList2",
+          "time_pct": 1.5,
+          "total_ns": 5806081,
+          "instances": 1060,
+          "avg_ns": 5477.4
+        },
+        {
+          "name": "updateDirBeta",
+          "time_pct": 1.1,
+          "total_ns": 3994624,
+          "instances": 1920,
+          "avg_ns": 2080.5
+        },
+        {
+          "name": "updateDirAlpha",
+          "time_pct": 1.1,
+          "total_ns": 3993153,
+          "instances": 1920,
+          "avg_ns": 2079.8
+        },
+        {
+          "name": "sortBuckets",
+          "time_pct": 1.0,
+          "total_ns": 3798690,
+          "instances": 265,
+          "avg_ns": 14334.7
+        },
+        {
+          "name": "void regular_fft_c2r<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026",
+          "time_pct": 0.9,
+          "total_ns": 3413729,
+          "instances": 1060,
+          "avg_ns": 3220.5
+        },
+        {
+          "name": "computeSortKeys",
+          "time_pct": 0.5,
+          "total_ns": 2024320,
+          "instances": 1060,
+          "avg_ns": 1909.7
+        },
+        {
+          "name": "sortBoxData",
+          "time_pct": 0.5,
+          "total_ns": 1870850,
+          "instances": 1060,
+          "avg_ns": 1765.0
+        },
+        {
+          "name": "reciprocalConvolution",
+          "time_pct": 0.5,
+          "total_ns": 1819552,
+          "instances": 1060,
+          "avg_ns": 1716.6
+        },
+        {
+          "name": "computeRange",
+          "time_pct": 0.5,
+          "total_ns": 1718433,
+          "instances": 265,
+          "avg_ns": 6484.7
+        }
+      ],
+      "stdout_tail": "[5/7] Executing 'cuda_gpu_kern_sum' stats report\n\n Time (%)  Total Time (ns)  Instances  Avg (ns)  Med (ns)  Min (ns)  Max (ns)  StdDev (ns)                                                  Name                                                \n --------  ---------------  ---------  --------  --------  --------  --------  -----------  ----------------------------------------------------------------------------------------------------\n     23.2       87,405,985      1,060  82,458.5  82,688.0    81,760    83,104        300.8  finalizeConstantPHPostPme                                                                           \n     23.1       86,974,850      1,060  82,051.7  80,880.0    15,008   100,192      5,955.6  computeNonbonded                                                                                    \n     13.1       49,419,986      1,060  46,622.6   1,440.0     1,408   297,760     93,326.9  findBlocksWithInteractions                                                                          \n      5.1       19,075,177      1,060  17,995.5  17,728.0    16,608    62,816      2,630.3  gridSpreadCharge                                                                                    \n      4.7       17,604,453      1,060  16,608.0  16,928.0    14,944    19,552      1,297.8  computeConstantPHDirectAndSelfPhi                                                                   \n      4.1       15,599,910      4,240   3,679.2   2,624.0     2,496    47,680      5,254.8  void regular_fft<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)32, (unsign\u2026\n      3.4       12,839,844      1,060  12,113.1   7,792.0     7,232    20,256      5,484.1  findBlockBounds                                                                                     \n      2.8       10,633,764        600  17,722.9  17,728.0    17,664    19,104         61.7  integrateAndConstrainLambda                                                                         \n      2.1        7,750,112      1,060   7,311.4   6,752.0     5,632    54,368      3,887.4  gridInterpolateForce                                                                                \n      1.7        6,531,202      1,060   6,161.5   5,344.0     4,512    17,376      2,601.4  computeBondedForces                                                                                 \n      1.6        5,930,946      1,060   5,595.2   2,336.0     2,272    47,040     10,914.1  void regular_fft_r2c<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026\n      1.5        5,806,081      1,060   5,477.4   5,280.0     5,184     7,232        434.1  sortShortList2                                                                                      \n      1.1        3,994,624      1,920   2,080.5   2,080.0     2,048     2,144         18.0  updateDirBeta                                                                                       \n      1.1        3,993,153      1,920   2,079.8   2,080.0     2,048     2,144         18.4  updateDirAlpha                                                                                      \n      1.0        3,798,690        265  14,334.7  11,552.0     8,320    30,272      5,609.3  sortBuckets                                                                                         \n      0.9        3,413,729      1,060   3,220.5   2,400.0     2,368    34,688      3,556.9  void regular_fft_c2r<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026\n      0.5        2,024,320      1,060   1,909.7   1,792.0     1,600     5,600        450.3  computeSortKeys                                                                                     \n      0.5        1,870,850      1,060   1,765.0   1,760.0     1,632     2,272         59.5  sortBoxData                                                                                         \n      0.5        1,819,552      1,060   1,716.6   1,568.0     1,472    18,208        877.3  reciprocalConvolution                                                                               \n      0.5        1,718,433        265   6,484.7   6,656.0     5,984    10,688        602.8  computeRange                                                                                        \n      0.4        1,688,384      1,060   1,592.8   1,600.0     1,536     1,632         16.0  clearFourBuffers                                                                                    \n      0.4        1,589,601        849   1,872.3   1,888.0     1,792     2,144         37.5  lineSearchStep                                                                                      \n      0.4        1,347,744        455   2,962.1   2,976.0     2,912     3,008         16.3  reduceEnergy                                                                                        \n      0.3        1,295,137        265   4,887.3   4,992.0     4,384     5,344        320.1  assignElementsToBuckets                                                                             \n      0.3        1,240,449        453   2,738.3   2,752.0     2,592     2,848         45.1  getConstraintEnergyForces                                                                           \n      0.3        1,221,441        600   2,035.7   2,016.0     2,016     2,560         34.2  scatterAndUpdateTitratableParameters                                                                \n      0.3        1,165,120        600   1,941.9   1,952.0     1,888     1,984         17.2  integrateLangevinMiddlePart3                                                                        \n      0.3        1,164,417        602   1,934.2   1,920.0     1,824     2,016         19.1  applyShakeToPositions                                                                               \n      0.3        1,122,240        602   1,864.2   1,856.0     1,824     1,920         18.2  applySettleToPositions                                                                              \n      0.3        1,105,760        601   1,839.9   1,824.0     1,824     1,952         25.8  applyShakeToVelocities                                                                              \n      0.3        1,036,065        600   1,726.8   1,728.0     1,696     1,952         19.9  integrateLangevinMiddlePart1                                                                        \n      0.3        1,033,216        600   1,722.0   1,728.0     1,696     1,760         18.3  integrateLangevinMiddlePart2                                                                        \n      0.3        1,025,761        601   1,706.8   1,696.0     1,664     1,760         17.3  applySettleToVelocities                                                                             \n      0.3          979,232        400   2,448.1   2,432.0     2,400     2,848         26.2  lineSearchSetup                                                                                     \n      0.3          964,192        449   2,147.4   2,176.0     1,696     2,240        139.4  lineSearchDot                                                                                       \n      0.2          920,736        455   2,023.6   1,824.0     1,760    32,256      1,780.1  gridEvaluateEnergy                                                                                  \n      0.2          918,656        454   2,023.5   2,016.0     1,984     6,816        305.0  addConstantPHEwaldEnergy                                                                            \n      0.2          883,040        396   2,229.9   2,240.0     2,208     2,368         18.5  getScale                                                                                            \n      0.2          825,088        396   2,083.6   2,080.0     2,048     2,112         14.3  scaleDir                                                                                            \n      0.2          815,969        396   2,060.5   2,048.0     2,016     2,272         19.5  reinitializeDir                                                                                     \n      0.2          760,160        453   1,678.1   1,664.0     1,632     1,728         19.9  convertForces                                                                                       \n      0.2          724,097        396   1,828.5   1,824.0     1,760     1,888         33.0  getDiff                                                                                             \n      0.2          687,393        456   1,507.4   1,504.0     1,472     1,536         13.7  restorePos                                                                                          \n      0.2          669,056        396   1,689.5   1,696.0     1,664     1,728         15.8  updateDirFinal                                                                                      \n      0.2          638,688        455   1,403.7   1,408.0     1,344     1,440         13.5  addEnergy                                                                                           \n      0.2          598,242        449   1,332.4   1,344.0     1,312     1,376         16.0  lineSearchContinue                                                                                  \n      0.1          440,864        265   1,663.6   1,664.0     1,600     1,792         31.2  copyDataToBuckets                                                                                   \n      0.1          427,456        265   1,613.0   1,632.0     1,568     1,760         27.7  computeBucketPositions                                                                              \n      0.1          392,960        265   1,482.9   1,472.0     1,440     1,824         53.8  findAtomGridIndex                                                                                   \n      0.1          293,696        150   1,958.0   1,952.0     1,920     2,016         19.8  generateRandomNumbers                                                                               \n      0.0           43,680          4  10,920.0  10,880.0    10,848    11,072        102.4  gradNorm                                                                                            \n      0.0           22,912          4   5,728.0   5,712.0     5,632     5,856         94.2  getConstraintError                                                                                  \n      0.0           17,216         16   1,076.0   1,024.0       992     1,440        123.6  clearBuffer                                                                                         \n      0.0            6,464          4   1,616.0   1,616.0     1,600     1,632         18.5  initializeDir                                                                                       \n      0.0            3,840          3   1,280.0   1,280.0     1,216     1,344         64.0  copyFloatBuffer                                                                                     \n      0.0            2,816          2   1,408.0   1,408.0     1,408     1,408          0.0  applyPositionDeltas                                                                                 \n      0.0            2,720          1   2,720.0   2,720.0     2,720     2,720          0.0  recordInitialPos                                                                                    \n      0.0            2,528          1   2,528.0   2,528.0     2,528     2,528          0.0  computePlasmaCorrection                                                                             \n      0.0            1,984          1   1,984.0   1,984.0     1,984     1,984          0.0  computeParameters                                                                                   \n      0.0            1,504          1   1,504.0   1,504.0     1,504     1,504          0.0  computeExclusionParameters                                                                          \n\n[6/7] Executing 'cuda_gpu_mem_time_sum' stats report\n\n Time (%)  Total Time (ns)  Count  Avg (ns)  Med (ns)  Min (ns)  Max (ns)   StdDev (ns)            Operation           \n --------  ---------------  -----  --------  --------  --------  ---------  -----------  ------------------------------\n     52.9        3,600,738  2,830   1,272.3   1,216.0     1,184     18,816        756.8  [CUDA memcpy Device-to-Host]  \n     27.9        1,899,009    127  14,952.8     384.0       352  1,554,369    137,781.5  [CUDA memcpy Host-to-Device]  \n     19.2        1,310,176  1,061   1,234.9   1,184.0       992      1,568        102.3  [CUDA memcpy Device-to-Device]\n\n[7/7] Executing 'cuda_gpu_mem_size_sum' stats report\n\n Total (MB)  Count  Avg (MB)  Med (MB)  Min (MB)  Max (MB)  StdDev (MB)            Operation           \n ----------  -----  --------  --------  --------  --------  -----------  ------------------------------\n     10.097    127     0.080     0.001     0.000     6.968        0.619  [CUDA memcpy Host-to-Device]  \n      1.613  2,830     0.001     0.000     0.000     0.236        0.009  [CUDA memcpy Device-to-Host]  \n      1.420  1,061     0.001     0.001     0.001     0.118        0.004  [CUDA memcpy Device-to-Device]\n\nGenerated:\n\t/tmp/cph_nsys_7ge74dvc/prof_cph_full_1site.nsys-rep\n\t/tmp/cph_nsys_7ge74dvc/prof_cph_full_1site.sqlite\n",
+      "stderr_tail": "SKIPPED: /tmp/cph_nsys_7ge74dvc/prof_cph_full_1site.sqlite does not contain NV Tools Extension (NVTX) data.\n"
+    },
+    "cph_full_50sites": {
+      "available": true,
+      "mode": "cph_full_50sites",
+      "returncode": 0,
+      "top_kernels": [
+        {
+          "name": "finalizeConstantPHPostPme",
+          "time_pct": 23.1,
+          "total_ns": 96789992,
+          "instances": 1061,
+          "avg_ns": 91225.3
+        },
+        {
+          "name": "computeNonbonded",
+          "time_pct": 20.7,
+          "total_ns": 86401025,
+          "instances": 1061,
+          "avg_ns": 81433.6
+        },
+        {
+          "name": "findBlocksWithInteractions",
+          "time_pct": 10.5,
+          "total_ns": 43760468,
+          "instances": 1061,
+          "avg_ns": 41244.6
+        },
+        {
+          "name": "computeConstantPHDirectAndSelfPhi",
+          "time_pct": 8.4,
+          "total_ns": 34993010,
+          "instances": 1061,
+          "avg_ns": 32981.2
+        },
+        {
+          "name": "integrateAndConstrainLambda",
+          "time_pct": 6.2,
+          "total_ns": 26136752,
+          "instances": 600,
+          "avg_ns": 43561.3
+        },
+        {
+          "name": "gridSpreadCharge",
+          "time_pct": 4.8,
+          "total_ns": 19997641,
+          "instances": 1061,
+          "avg_ns": 18847.9
+        },
+        {
+          "name": "void regular_fft<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)32, (unsign\u2026",
+          "time_pct": 3.4,
+          "total_ns": 14231524,
+          "instances": 4244,
+          "avg_ns": 3353.3
+        },
+        {
+          "name": "findBlockBounds",
+          "time_pct": 3.1,
+          "total_ns": 12844741,
+          "instances": 1061,
+          "avg_ns": 12106.3
+        },
+        {
+          "name": "gridInterpolateForce",
+          "time_pct": 1.9,
+          "total_ns": 8145731,
+          "instances": 1061,
+          "avg_ns": 7677.4
+        },
+        {
+          "name": "computeBondedForces",
+          "time_pct": 1.6,
+          "total_ns": 6600804,
+          "instances": 1061,
+          "avg_ns": 6221.3
+        },
+        {
+          "name": "void regular_fft_r2c<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026",
+          "time_pct": 1.6,
+          "total_ns": 6507683,
+          "instances": 1061,
+          "avg_ns": 6133.5
+        },
+        {
+          "name": "sortShortList2",
+          "time_pct": 1.4,
+          "total_ns": 5894595,
+          "instances": 1061,
+          "avg_ns": 5555.7
+        },
+        {
+          "name": "scatterAndUpdateTitratableParameters",
+          "time_pct": 1.2,
+          "total_ns": 5146561,
+          "instances": 600,
+          "avg_ns": 8577.6
+        },
+        {
+          "name": "updateDirBeta",
+          "time_pct": 1.0,
+          "total_ns": 3983841,
+          "instances": 1920,
+          "avg_ns": 2074.9
+        },
+        {
+          "name": "updateDirAlpha",
+          "time_pct": 1.0,
+          "total_ns": 3981376,
+          "instances": 1920,
+          "avg_ns": 2073.6
+        },
+        {
+          "name": "void regular_fft_c2r<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026",
+          "time_pct": 0.9,
+          "total_ns": 3884224,
+          "instances": 1061,
+          "avg_ns": 3660.9
+        },
+        {
+          "name": "sortBuckets",
+          "time_pct": 0.9,
+          "total_ns": 3799107,
+          "instances": 266,
+          "avg_ns": 14282.4
+        },
+        {
+          "name": "computeSortKeys",
+          "time_pct": 0.5,
+          "total_ns": 2042592,
+          "instances": 1061,
+          "avg_ns": 1925.2
+        },
+        {
+          "name": "sortBoxData",
+          "time_pct": 0.5,
+          "total_ns": 1899713,
+          "instances": 1061,
+          "avg_ns": 1790.5
+        },
+        {
+          "name": "reciprocalConvolution",
+          "time_pct": 0.4,
+          "total_ns": 1812131,
+          "instances": 1061,
+          "avg_ns": 1707.9
+        }
+      ],
+      "stdout_tail": "[5/7] Executing 'cuda_gpu_kern_sum' stats report\n\n Time (%)  Total Time (ns)  Instances  Avg (ns)  Med (ns)  Min (ns)  Max (ns)  StdDev (ns)                                                  Name                                                \n --------  ---------------  ---------  --------  --------  --------  --------  -----------  ----------------------------------------------------------------------------------------------------\n     23.1       96,789,992      1,061  91,225.3  91,392.0    90,176    92,736        579.2  finalizeConstantPHPostPme                                                                           \n     20.7       86,401,025      1,061  81,433.6  79,808.0    15,008   101,600      6,076.3  computeNonbonded                                                                                    \n     10.5       43,760,468      1,061  41,244.6   1,440.0     1,376   256,704     76,258.4  findBlocksWithInteractions                                                                          \n      8.4       34,993,010      1,061  32,981.2  32,320.0    29,888    37,312      2,316.5  computeConstantPHDirectAndSelfPhi                                                                   \n      6.2       26,136,752        600  43,561.3  43,552.0    43,488    45,088         74.9  integrateAndConstrainLambda                                                                         \n      4.8       19,997,641      1,061  18,847.9  18,400.0    17,568    63,232      3,232.8  gridSpreadCharge                                                                                    \n      3.4       14,231,524      4,244   3,353.3   2,624.0     2,496    43,232      4,128.3  void regular_fft<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)32, (unsign\u2026\n      3.1       12,844,741      1,061  12,106.3   7,872.0     7,232    21,312      5,504.3  findBlockBounds                                                                                     \n      1.9        8,145,731      1,061   7,677.4   6,720.0     5,568    54,272      5,171.3  gridInterpolateForce                                                                                \n      1.6        6,600,804      1,061   6,221.3   5,408.0     4,736    16,704      2,572.3  computeBondedForces                                                                                 \n      1.6        6,507,683      1,061   6,133.5   2,336.0     2,272    50,528     11,919.5  void regular_fft_r2c<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026\n      1.4        5,894,595      1,061   5,555.7   5,312.0     5,088    15,808        469.1  sortShortList2                                                                                      \n      1.2        5,146,561        600   8,577.6   8,576.0     8,160     8,960        119.1  scatterAndUpdateTitratableParameters                                                                \n      1.0        3,983,841      1,920   2,074.9   2,080.0     2,016     2,112         18.2  updateDirBeta                                                                                       \n      1.0        3,981,376      1,920   2,073.6   2,080.0     2,048     2,144         17.7  updateDirAlpha                                                                                      \n      0.9        3,884,224      1,061   3,660.9   2,400.0     2,368    35,968      4,984.3  void regular_fft_c2r<(unsigned int)35, EPT<(unsigned int)5, (unsigned int)7>, (unsigned int)16, (un\u2026\n      0.9        3,799,107        266  14,282.4  12,032.0     8,320    35,072      5,620.5  sortBuckets                                                                                         \n      0.5        2,042,592      1,061   1,925.2   1,792.0     1,728     5,664        519.6  computeSortKeys                                                                                     \n      0.5        1,899,713      1,061   1,790.5   1,760.0     1,632     6,112        160.5  sortBoxData                                                                                         \n      0.4        1,812,131      1,061   1,707.9   1,568.0     1,472    21,216        681.8  reciprocalConvolution                                                                               \n      0.4        1,758,209        455   3,864.2   3,808.0     3,776    12,576        661.1  addConstantPHEwaldEnergy                                                                            \n      0.4        1,741,760        266   6,548.0   6,688.0     5,952     9,664        629.7  computeRange                                                                                        \n      0.4        1,688,769      1,061   1,591.7   1,600.0     1,536     1,632         16.6  clearFourBuffers                                                                                    \n      0.4        1,592,993        850   1,874.1   1,888.0     1,792     2,144         43.6  lineSearchStep                                                                                      \n      0.3        1,346,816        456   2,953.5   2,944.0     2,912     3,008         16.3  reduceEnergy                                                                                        \n      0.3        1,303,361        266   4,899.9   4,992.0     4,352     5,344        359.5  assignElementsToBuckets                                                                             \n      0.3        1,230,080        454   2,709.4   2,720.0     2,592     2,816         39.0  getConstraintEnergyForces                                                                           \n      0.3        1,181,408        602   1,962.5   1,952.0     1,856     2,112         57.9  applyShakeToPositions                                                                               \n      0.3        1,167,808        600   1,946.3   1,952.0     1,920     2,016         18.0  integrateLangevinMiddlePart3                                                                        \n      0.3        1,120,544        601   1,864.5   1,856.0     1,824     1,952         43.7  applyShakeToVelocities                                                                              \n      0.3        1,119,776        602   1,860.1   1,856.0     1,824     1,920         20.2  applySettleToPositions                                                                              \n      0.2        1,036,512        600   1,727.5   1,728.0     1,696     1,792         14.8  integrateLangevinMiddlePart2                                                                        \n      0.2        1,035,041        600   1,725.1   1,728.0     1,696     1,888         19.6  integrateLangevinMiddlePart1                                                                        \n      0.2        1,023,969        601   1,703.8   1,696.0     1,664     1,729         16.7  applySettleToVelocities                                                                             \n      0.2          977,472        400   2,443.7   2,432.0     2,432     2,624         17.7  lineSearchSetup                                                                                     \n      0.2          969,921        450   2,155.4   2,208.0     1,696     2,240        147.6  lineSearchDot                                                                                       \n      0.2          884,096        396   2,232.6   2,240.0     2,208     2,336         18.1  getScale                                                                                            \n      0.2          861,440        456   1,889.1   1,824.0     1,792     3,296        227.7  gridEvaluateEnergy                                                                                  \n      0.2          823,360        396   2,079.2   2,080.0     2,048     2,112         14.6  scaleDir                                                                                            \n      0.2          813,313        396   2,053.8   2,048.0     2,016     2,176         16.2  reinitializeDir                                                                                     \n      0.2          760,736        454   1,675.6   1,664.0     1,632     1,760         20.9  convertForces                                                                                       \n      0.2          729,153        396   1,841.3   1,856.0     1,792     1,920         33.4  getDiff                                                                                             \n      0.2          685,312        457   1,499.6   1,504.0     1,472     1,536         14.6  restorePos                                                                                          \n      0.2          669,248        396   1,690.0   1,696.0     1,664     1,728         16.4  updateDirFinal                                                                                      \n      0.2          639,776        456   1,403.0   1,408.0     1,344     1,440         12.0  addEnergy                                                                                           \n      0.1          605,441        450   1,345.4   1,344.0     1,312     1,376         12.2  lineSearchContinue                                                                                  \n      0.1          443,744        266   1,668.2   1,664.0     1,600     1,792         31.1  copyDataToBuckets                                                                                   \n      0.1          434,016        266   1,631.6   1,632.0     1,568     1,792         41.2  computeBucketPositions                                                                              \n      0.1          394,976        266   1,484.9   1,472.0     1,408     1,792         54.9  findAtomGridIndex                                                                                   \n      0.1          288,481        150   1,923.2   1,920.0     1,888     1,952         14.7  generateRandomNumbers                                                                               \n      0.0           43,744          4  10,936.0  10,896.0    10,880    11,072         91.9  gradNorm                                                                                            \n      0.0           22,688          4   5,672.0   5,680.0     5,568     5,760         80.0  getConstraintError                                                                                  \n      0.0           17,440         16   1,090.0   1,056.0       992     1,440        120.6  clearBuffer                                                                                         \n      0.0            6,528          4   1,632.0   1,632.0     1,632     1,632          0.0  initializeDir                                                                                       \n      0.0            3,968          3   1,322.7   1,312.0     1,248     1,408         80.5  copyFloatBuffer                                                                                     \n      0.0            2,784          2   1,392.0   1,392.0     1,376     1,408         22.6  applyPositionDeltas                                                                                 \n      0.0            2,528          1   2,528.0   2,528.0     2,528     2,528          0.0  computePlasmaCorrection                                                                             \n      0.0            2,528          1   2,528.0   2,528.0     2,528     2,528          0.0  recordInitialPos                                                                                    \n      0.0            2,016          1   2,016.0   2,016.0     2,016     2,016          0.0  computeParameters                                                                                   \n      0.0            1,504          1   1,504.0   1,504.0     1,504     1,504          0.0  computeExclusionParameters                                                                          \n\n[6/7] Executing 'cuda_gpu_mem_time_sum' stats report\n\n Time (%)  Total Time (ns)  Count  Avg (ns)  Med (ns)  Min (ns)  Max (ns)   StdDev (ns)            Operation           \n --------  ---------------  -----  --------  --------  --------  ---------  -----------  ------------------------------\n     53.1        3,622,369  2,834   1,278.2   1,216.0     1,184     18,848        740.5  [CUDA memcpy Device-to-Host]  \n     27.8        1,899,074    127  14,953.3     448.0       352  1,542,049    136,679.1  [CUDA memcpy Host-to-Device]  \n     19.1        1,305,089  1,063   1,227.7   1,184.0       992      1,568        105.4  [CUDA memcpy Device-to-Device]\n\n[7/7] Executing 'cuda_gpu_mem_size_sum' stats report\n\n Total (MB)  Count  Avg (MB)  Med (MB)  Min (MB)  Max (MB)  StdDev (MB)            Operation           \n ----------  -----  --------  --------  --------  --------  -----------  ------------------------------\n     10.273    127     0.081     0.002     0.000     6.968        0.618  [CUDA memcpy Host-to-Device]  \n      1.613  2,834     0.001     0.000     0.000     0.236        0.009  [CUDA memcpy Device-to-Host]  \n      1.539  1,063     0.001     0.001     0.001     0.118        0.005  [CUDA memcpy Device-to-Device]\n\nGenerated:\n\t/tmp/cph_nsys_gdgdcr0y/prof_cph_full_50sites.nsys-rep\n\t/tmp/cph_nsys_gdgdcr0y/prof_cph_full_50sites.sqlite\n",
+      "stderr_tail": "SKIPPED: /tmp/cph_nsys_gdgdcr0y/prof_cph_full_50sites.sqlite does not contain NV Tools Extension (NVTX) data.\n"
+    }
+  }
+}
