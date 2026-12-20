@@ -179,6 +179,12 @@ class ConstantPHBuilder:
         elif "HG" in req_set and "HG" not in name_to_atom and "HG1" in name_to_atom:
             alias_map["HG"] = "HG1"
 
+        # Backbone amide hydrogen: Amber/PDB v3 H <-> CHARMM HN
+        if "H" in req_set and "H" not in name_to_atom and "HN" in name_to_atom:
+            alias_map["H"] = "HN"
+        elif "HN" in req_set and "HN" not in name_to_atom and "H" in name_to_atom:
+            alias_map["HN"] = "H"
+
         resolved_names: List[str] = []
         particle_indices: List[int] = []
         missing: List[str] = []

@@ -517,6 +517,10 @@ def default_amber14sb_library() -> ParameterLibrary:
     - ``GLU`` (2-state ``GLH`` -> ``GLU``, pKa=4.25, ΔQ = 0 -> -1 e)
     - ``HIS`` (3-state multisite ``HIP``/``HID``/``HIE``, pKa=[None, 6.92, 6.53], Q=[+1, 0, 0] e)
     - ``LYS`` (2-state ``LYS`` -> ``LYN``, pKa=10.4, ΔQ = +1 -> 0 e)
+    - ``TYR`` (2-state ``TYR`` -> ``TYM``, pKa=9.8, ΔQ = 0 -> -1 e; protonated
+      state uses exact ``amber14/protein.ff14SB.xml`` RESP charges, while
+      deprotonated ``TYR_deprot`` uses phenolate-delocalized charges since
+      ``amber14/protein.ff14SB.xml`` omits ``TYM``)
     - ``CYS`` (2-state ``CYS`` -> ``CYM``, pKa=8.55, ΔQ = 0 -> -1 e)
     - ``BUF`` (Buslaev et al. 2022 proton buffer)
 
@@ -637,7 +641,7 @@ def default_amber14sb_library() -> ParameterLibrary:
             ),
         ],
         residue_names=["HIS", "HIP", "HID", "HIE", "HSP", "HSD", "HSE"],
-        default_barrier=5.0,
+        default_barrier=2.5,
         calibrated=False,
     )
 
@@ -679,6 +683,46 @@ def default_amber14sb_library() -> ParameterLibrary:
         calibrated=False,
     )
 
+    tyr_atoms = [
+        "N", "H", "CA", "HA", "CB", "HB2", "HB3",
+        "CG", "CD1", "HD1", "CE1", "HE1", "CZ", "OH", "HH",
+        "CE2", "HE2", "CD2", "HD2", "C", "O",
+    ]
+    tyr = TitratableResidueType(
+        name="TYR",
+        atom_names=tyr_atoms,
+        state0_charges={
+            "N": -0.4157, "H": 0.2719, "CA": -0.0014, "HA": 0.0876,
+            "CB": -0.0152, "HB2": 0.0295, "HB3": 0.0295,
+            "CG": -0.0011, "CD1": -0.1906, "HD1": 0.1699,
+            "CE1": -0.2341, "HE1": 0.1656, "CZ": 0.3226,
+            "OH": -0.5579, "HH": 0.3992,
+            "CE2": -0.2341, "HE2": 0.1656, "CD2": -0.1906, "HD2": 0.1699,
+            "C": 0.5973, "O": -0.5679,
+        },
+        states=[
+            TitratableStateSpec(
+                name="TYR_deprot",
+                # amber14/protein.ff14SB.xml omits TYM; backbone and CB/HB2/HB3 stay fixed
+                # while -1.0000 e is delocalized symmetrically over the phenolate ring (HH=0.0).
+                charges={
+                    "N": -0.4157, "H": 0.2719, "CA": -0.0014, "HA": 0.0876,
+                    "CB": -0.0152, "HB2": 0.0295, "HB3": 0.0295,
+                    "CG": -0.1411, "CD1": -0.2156, "HD1": 0.1399,
+                    "CE1": -0.3341, "HE1": 0.1306, "CZ": 0.5024,
+                    "OH": -0.8185, "HH": 0.0000,
+                    "CE2": -0.3341, "HE2": 0.1306, "CD2": -0.2156, "HD2": 0.1399,
+                    "C": 0.5973, "O": -0.5679,
+                },
+                reference_pka=9.8,
+                dvdl_coefficients=[0.0],
+            )
+        ],
+        residue_names=["TYR", "TYM", "TYD"],
+        default_barrier=5.0,
+        calibrated=False,
+    )
+
     cys_atoms = [
         "N", "H", "CA", "HA", "CB", "HB2", "HB3", "SG", "HG", "C", "O",
     ]
@@ -713,6 +757,7 @@ def default_amber14sb_library() -> ParameterLibrary:
             "GLU": glu,
             "HIS": his,
             "LYS": lys,
+            "TYR": tyr,
             "CYS": cys,
         },
         buffer=BufferSpec(),
@@ -754,5 +799,26 @@ def calibrated_charmm36m_library(
         raise FileNotFoundError(
             f"Calibrated CHARMM36m parameter library not found at {lib_path}. "
             "Run scripts/calibrate_charmm36m.py to generate it."
+        )
+    return load_parameter_library(lib_path)
+
+
+def calibrated_amber14sb_library(
+    path: Optional[Union[str, Path]] = None,
+) -> ParameterLibrary:
+    """Load the calibrated OpenMM Amber ff14SB + TIP3P parameter library.
+
+    Defaults to the bundled ``omm_cph/data/amber14sb_tip3p_calibrated.json`` file.
+    """
+    lib_path = (
+        Path(path)
+        if path is not None
+        else Path(__file__).resolve().parent / "data" / "amber14sb_tip3p_calibrated.json"
+    )
+    if not lib_path.exists():
+        raise FileNotFoundError(
+            f"Calibrated Amber ff14SB parameter library not found at {lib_path}. "
+            "Run scripts/calibrate_compound.py --forcefield amber14sb or "
+            "scripts/colab_calibrate_amber14sb.sh to generate it."
         )
     return load_parameter_library(lib_path)

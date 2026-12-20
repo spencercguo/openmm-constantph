@@ -14,8 +14,8 @@
 | **5.4** | Push `5.2` + `5.3` to `origin` & re-profile on Colab CUDA (`--nsys`) | `[x]` | Outer `3bc4ea5`+ | `docs/cuda_profile_report_opt12.json`, `docs/06_CUDA_OPTIMIZATION_PLAN.md`, `HANDOFF.md` | **Untruncated `nsys` uncovered true bottleneck**: `finalizeConstantPHPostPme` (`82.5–91.2 µs`) & `integrateAndConstrainLambda` (`17.7–43.6 µs`) from `11×` FP64 `cph_df` pack/unpack + serial BUF/constraint loops |
 | **5.5** | **Optimization 3**: Native `double` `cph_df` (`CPH_USE_NATIVE_DOUBLE`), parallel BUF/constraint reductions, `exp`/`erfc` tail guards, `workGroupSize=128`, CUDA warp-ballot scan | `[x]` | `openmm` `e58abd5` | `CommonCalcConstantPHForce.{h,cpp}`, `constantPH.cc`, `CommonCalcNonbondedForce.{h,cpp}`, `nonbondedParameters.cc` | Verified **all CUDA tests** + **95/95 local**; CUDA `+52.3%` $\to$ **`+16.2%`** (3k waters), `+35.3%` $\to$ **`+13.1%`** (6k waters) |
 | **5.6** | Re-profile Optimization 3 on Colab CUDA (`--nsys`) & diagnose remaining bottlenecks | `[x]` | Outer `4f5e356` | `docs/cuda_profile_report_opt3.json`, `docs/06_CUDA_OPTIMIZATION_PLAN.md`, `HANDOFF.md`, `docs/PROGRESS.md` | Overhead cut **~3× vs baseline** (`-69%` delta): `finalize` `6.8×` faster (`12.1 µs`), `integrate` `3.0–5.9×` faster (`6.0–7.4 µs`), `computeNonbonded` `0.0 µs` delta |
-| **5.7** | **Optimization 4**: Warp-per-atom zero-barrier `computeConstantPHDirectAndSelfPhi` (`CPH_USE_CUDA_WARP_PHI`, adaptive 32/64/128/256 block size, `real phiAcc`), zero-division `poly1DEnergyCoeffs` + `invLambdaMass` + `coordInvBufferMult`, and 1-barrier CUDA warp-shuffle reductions (`df_reduce_block`) | `[x]` | `openmm` `0950088` (+ `upstream/master` `efdc5bd` merge `fa13852`) | `CommonCalcConstantPHForce.{h,cpp}`, `constantPH.cc`, `CommonCalcNonbondedForce.{h,cpp}`, `nonbondedParameters.cc` | Verified **95/95 tests** (`236.24s` Opt 4, `237.25s` post-merge), cross-checks (`dE0_lam <= 1.36e-12`, `max_dLam10 <= 1.12e-8`), Metal 3k `cph_full_1site` `+12.7%` $\to$ **`+10.7%`** |
-| **5.8** | Re-profile Optimization 4 on Colab CUDA (`--nsys`) + import Colab protein benchmarks (`TYR`/`CYS`/`GLU`, `BBL`, `HEWL`) | `[ ]` | — | `docs/cuda_profile_report_opt4.json`, `HANDOFF.md`, `docs/PROGRESS.md` | Confirm single-digit CUDA overhead & zero protein accuracy drift |
+| **5.7** | **Optimization 4**: Warp-per-atom zero-barrier `computeConstantPHDirectAndSelfPhi` (`CPH_USE_CUDA_WARP_PHI`, adaptive 32/64/128/256 block size, `real phiAcc`), adaptive multi-warp-per-atom (`CPH_WARPS_PER_ATOM_SHIFT` in `[0, 3]`), zero-division `poly1DEnergyCoeffs` + `invLambdaMass` + `coordInvBufferMult`, and 1-barrier CUDA warp-shuffle reductions (`df_reduce_block`) | `[x]` | `openmm` `0950088`, `fa13852`, `5278ce7` | `CommonCalcConstantPHForce.{h,cpp}`, `constantPH.cc`, `CommonCalcNonbondedForce.{h,cpp}`, `nonbondedParameters.cc` | Verified **95/95 tests** (`236.24s` Opt 4, `237.25s` post-merge), cross-checks (`dE0_lam <= 1.36e-12`, `max_dLam10 <= 1.12e-8`), Metal 3k `cph_full_1site` `+12.7%` $\to$ **`+10.7%`** |
+| **5.8** | Re-profile Optimization 4 + multi-warp direct $\phi_i$ on Colab CUDA (`--nsys`) *(protein benchmark import tracked under Workstream 4)* | `[x]` | Outer `ba78f91`+ | `docs/cuda_profile_report_opt4.json`, `docs/06_CUDA_OPTIMIZATION_PLAN.md`, `HANDOFF.md`, `docs/PROGRESS.md` | **4×–4.5× lower delta vs baseline (`-75%` to `-78%`)**: `+12.0%` 3k / `+10.4%` 6k (1-site), `+8.7%`/`+7.1%` calib, `+13.9%`/`+14.9%` 50-site, `computeNonbonded` `0.0 µs` delta |
 | **5.9** | `NVIDIA/cuPotential` (`nv-openmm-plugin`) integration study | `[ ]` | — | `nv-openmm-plugin` + `CommonCalcConstantPHForce` | Stack 2–3× fixed-charge speedup if $\phi_i$ & device charge scatter are supported |
 
 ---
@@ -215,7 +215,7 @@ Measured on Google Colab NVIDIA GPU (`dt = 0.002 ps`, `cutoff = 1.2 nm`, `200` w
 
 ---
 
-### 5.7 Optimization 4 — Zero-Division Polynomials/Mass, 1-Barrier Warp-Shuffle Reductions, & Warp-Per-Atom Direct $\phi_i$ (`openmm` `0950088`, synced with `upstream/master` `efdc5bd` at `fa13852`)
+### 5.7 Optimization 4 — Zero-Division Polynomials/Mass, 1-Barrier Warp-Shuffle Reductions, & Multi-Warp Direct $\phi_i$ (`openmm` `0950088`, merge `fa13852`, multi-warp `5278ce7`)
 
 - **Implemented (`5.7a`–`5.7d`)** in [CommonCalcConstantPHForce.{h,cpp}](file:///Users/Spencer/Documents/scratch/omm_cph/openmm/platforms/common/src/CommonCalcConstantPHForce.cpp), [constantPH.cc](file:///Users/Spencer/Documents/scratch/omm_cph/openmm/platforms/common/src/kernels/constantPH.cc), [CommonCalcNonbondedForce.{h,cpp}](file:///Users/Spencer/Documents/scratch/omm_cph/openmm/platforms/common/src/CommonCalcNonbondedForce.cpp), and [nonbondedParameters.cc](file:///Users/Spencer/Documents/scratch/omm_cph/openmm/platforms/common/src/kernels/nonbondedParameters.cc):
   - **5.7a**: Added `poly1DEnergyCoeffsDev` (arg `42` on `finalizePostPmeKernel`) and `coordInvBufferMultDev` (arg `33` on `postStepKernel`) plus scalar `invLambdaMass = 1.0 / lambdaMass` (arg `32` on `postStepKernel`), updated `rebuildParameterBuffers(false)` to rebind args `42` and `33` on resize, replaced 1D polynomial energy division loop with fused zero-division Horner evaluation, and removed `1.0 / lambdaMass` and `1.0 / mDf` divisions from `integrateAndConstrainLambda`.
@@ -223,6 +223,7 @@ Measured on Google Colab NVIDIA GPU (`dt = 0.002 ps`, `cutoff = 1.2 nm`, `200` w
   - **5.7c**: Added `useCudaWarpDirectPhi` / `CPH_USE_CUDA_WARP_PHI` in `CommonCalcNonbondedForce.{h,cpp}` and a zero-shared-memory, zero-`SYNC_THREADS` warp-per-atom branch in `computeConstantPHDirectAndSelfPhi` (`__ballot_sync` / `__ffs` block culling, adaptive `32`/`64`/`128`/`256` block size) with portable 64-thread `#else` branch for `OpenCL`/`Metal`/`HIP`.
   - **5.7d**: Switched direct-space inner-loop accumulation to `real phiAcc` (`LOCAL real tempPhi` on non-CUDA `#else` branch) and factored `ONE_4PI_EPS0` out of pair and scaled-1-4 loops, multiplying once in `mixed` precision at lane/tid `0`.
 - **Synced with `upstream/master` (`478b78e -> efdc5bd`, 32 commits)**: Fast-forwarded local/origin `master` to `efdc5bd` and merged into `cphmd-aho2022` as `fa13852` (resolved 2 minor conflicts: kept `addConstantPHEwaldEnergyKernel` + `if (useCpuPme && pmeio != NULL)` in `CommonCalcNonbondedForce.cpp`, and kept `data.exclusions` + `electrostaticPotentialPtr` in `CpuKernels.cpp`). Pushed `master` and `cphmd-aho2022` to `origin`.
+- **Adaptive multi-warp-per-atom direct $\phi_i$ (`openmm` `5278ce7`) & benchmark stabilization (outer `ba78f91`)**: Extended `CPH_USE_CUDA_WARP_PHI` with adaptive multi-warp-per-atom (`CPH_WARPS_PER_ATOM_SHIFT` in `[0, 3]`, zero-barrier/zero-shared-memory partial `ATOMIC_ADD`) to restore SM occupancy at low titratable-atom counts while preserving the 1-warp/atom fast path at 50–100 sites. Outer `ba78f91` stabilized the synthetic benchmark box geometry and minimization (`calibrationMode=True`, 250 steps) so 6,000-water boxes run cleanly without NaN.
 - **Verified Locally**:
   - `pixi run --as-is build-openmm` succeeded cleanly both pre-merge (Opt 4) and post-merge (`290/290` targets in `54s`).
   - `pixi run --as-is test`: **95/95 passed** in `236.24s` (Opt 4 `0950088`) and **95/95 passed** in `237.25s` (merged `fa13852`) across `Reference`, `CPU`, `OpenCL`, `Metal`.
@@ -239,19 +240,68 @@ Measured on Google Colab NVIDIA GPU (`dt = 0.002 ps`, `cutoff = 1.2 nm`, `200` w
     - `cph_full_50sites`: `1637.5 µs/step` (`+18.0%`) [Opt 3: `+19.0%`]
     - `cph_full_100sites`: `1729.9 µs/step` (`+24.6%`) [Opt 3: `1746.3 µs`, `+23.2%`]
 
+### 5.8 Post-Optimization-4 Colab CUDA Profile & `nsys` Verification (`docs/cuda_profile_report_opt4.json`)
+
+Measured on Google Colab NVIDIA GPU (`dt = 0.002 ps`, `cutoff = 1.2 nm`, `200` warmup + `2,000` prod steps; untruncated `nsys` on `500` steps) on `openmm` `5278ce7` + outer `ba78f91` (no longer crashing with NaN on 6,000-water boxes).
+
+#### 2.8.1 Ablation Comparison (Baseline vs. Opt 1+2 vs. Opt 3 vs. Opt 4)
+
+**3,000 waters (9,820 atoms, 120 `BUF`)**
+
+| Mode | Baseline | Opt 1+2 | Opt 3 (`e58abd5`) | Opt 4 (`5278ce7`) |
+| :--- | ---: | ---: | ---: | ---: |
+| `fixed_charge` | `231.4 µs` (`746.7 ns/d`) | `225.9 µs` (`764.9 ns/d`) | `226.2 µs` (`764.0 ns/d`) | `222.7 µs` (`776.0 ns/d`) |
+| `cph_calib_1site` | `+87.2 µs` (`+37.7%`) | `+96.5 µs` (`+42.7%`) | `+27.7 µs` (`+12.2%`) | **`+19.4 µs` (`+8.7%`, `713.8 ns/d`)** |
+| `cph_calib_50sites` | `+80.9 µs` (`+35.0%`) | `+114.5 µs` (`+50.7%`) | `+34.3 µs` (`+15.2%`) | **`+22.2 µs` (`+10.0%`, `705.7 ns/d`)** |
+| `cph_noconstraint_1site` | `+63.9 µs` (`+27.6%`) | `+66.5 µs` (`+29.4%`) | `+33.2 µs` (`+14.7%`) | **`+18.4 µs` (`+8.3%`, `716.7 ns/d`)** |
+| `cph_full_1site` | `+119.8 µs` (`+51.8%`) | `+118.1 µs` (`+52.3%`) | `+36.7 µs` (`+16.2%`) | **`+26.8 µs` (`+12.0%`, `692.6 ns/d`)** (`-78%` delta vs baseline) |
+| `cph_full_10sites` | `+126.8 µs` (`+54.8%`) | `+124.8 µs` (`+55.2%`) | `+38.3 µs` (`+17.0%`) | **`+30.6 µs` (`+13.7%`, `682.3 ns/d`)** |
+| `cph_full_50sites` | `+135.6 µs` (`+58.6%`) | `+167.4 µs` (`+74.1%`) | `+47.2 µs` (`+20.9%`) | **`+30.9 µs` (`+13.9%`, `681.5 ns/d`)** (`-77%` delta vs baseline) |
+| `cph_full_100sites` | `+159.4 µs` (`+68.9%`) | `+259.5 µs` (`+114.9%`) | `+77.4 µs` (`+34.2%`) | **`+52.5 µs` (`+23.6%`, `628.0 ns/d`)** (`-67%` delta vs baseline) |
+
+*(3k decomposition: `phi_gather_1site_us = 19.40`, `lambda_update_and_scatter_1site_us = 7.42`, `charge_constraint_1site_us = 8.39`, `marginal_per_site_us = 0.259`.)*
+
+**6,000 waters (18,820 atoms, 120 `BUF`)**
+
+| Mode | Baseline | Opt 1+2 | Opt 3 (`e58abd5`) | Opt 4 (`5278ce7`) |
+| :--- | ---: | ---: | ---: | ---: |
+| `fixed_charge` | `280.1 µs` (`616.8 ns/d`) | `272.2 µs` (`634.8 ns/d`) | `271.7 µs` (`636.0 ns/d`) | `272.4 µs` (`634.3 ns/d`) |
+| `cph_calib_1site` | `+84.1 µs` (`+30.0%`) | `+80.0 µs` (`+29.4%`) | `+27.4 µs` (`+10.1%`) | **`+19.4 µs` (`+7.1%`, `592.1 ns/d`)** |
+| `cph_calib_50sites` | `+90.3 µs` (`+32.2%`) | `+101.9 µs` (`+37.4%`) | `+43.5 µs` (`+16.0%`) | **`+30.4 µs` (`+11.2%`, `570.6 ns/d`)** |
+| `cph_noconstraint_1site` | `+68.0 µs` (`+24.3%`) | `+53.2 µs` (`+19.5%`) | `+31.8 µs` (`+11.7%`) | **`+22.6 µs` (`+8.3%`, `585.7 ns/d`)** |
+| `cph_full_1site` | `+113.5 µs` (`+40.5%`) | `+96.0 µs` (`+35.3%`) | `+35.5 µs` (`+13.1%`) | **`+28.3 µs` (`+10.4%`, `574.6 ns/d`)** (`-75%` delta vs baseline) |
+| `cph_full_10sites` | `+117.8 µs` (`+42.0%`) | `+103.0 µs` (`+37.8%`) | `+40.3 µs` (`+14.8%`) | **`+33.4 µs` (`+12.3%`, `565.0 ns/d`)** |
+| `cph_full_50sites` | `+132.8 µs` (`+47.4%`) | `+151.6 µs` (`+55.7%`) | `+56.6 µs` (`+20.8%`) | **`+40.6 µs` (`+14.9%`, `552.1 ns/d`)** (`-69%` delta vs baseline) |
+| `cph_full_100sites` | `+150.7 µs` (`+53.8%`) | `+245.5 µs` (`+90.2%`) | `+82.7 µs` (`+30.4%`) | **`+59.9 µs` (`+22.0%`, `520.0 ns/d`)** (`-60%` delta vs baseline) |
+
+*(6k decomposition: `phi_gather_1site_us = 19.44`, `lambda_update_and_scatter_1site_us = 8.88`, `charge_constraint_1site_us = 5.71`, `marginal_per_site_us = 0.319`.)*
+
+#### 2.8.2 Untruncated `nsys` Kernel Breakdown (3,000 waters, Opt 1+2 vs. Opt 3 vs. Opt 4)
+
+| Kernel | Opt 1+2 (`1` site) | Opt 3 (`1` site) | Opt 4 (`1` site) | Opt 1+2 (`50` sites) | Opt 3 (`50` sites) | Opt 4 (`50` sites) |
+| :--- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `computeNonbonded` | `82.05 µs` | `81.20 µs` | `81.62 µs` (`0.0 µs` vs `82.80 µs` fixed) | `81.43 µs` | `80.58 µs` | `81.47 µs` (`0.0 µs` delta) |
+| `computeConstantPHDirectAndSelfPhi` | `16.61 µs` | `15.07 µs` | **`12.31 µs`** (`-18%`; `12.54 µs` calib) | `32.98 µs` | `30.82 µs` | **`20.28 µs`** (`-34%`, **1.52×**) |
+| `finalizeConstantPHPostPme` | `82.46 µs` | `12.14 µs` | **`8.00 µs`** (`-34%`, **1.52×**; `7.60 µs` calib) | `91.23 µs` | `13.97 µs` | **`9.50 µs`** (`-32%`, **1.47×**) |
+| `integrateAndConstrainLambda` | `17.72 µs` | `5.97 µs` | **`5.16 µs`** (`-14%`) | `43.56 µs` | `7.40 µs` | **`6.75 µs`** (`-9%`) |
+| `scatterAndUpdateTitratableParameters` | `2.04 µs` | `1.91 µs` | **`1.75 µs`** (`-8%`) | `8.58 µs` | `5.44 µs` | **`5.38 µs`** |
+| `addConstantPHEwaldEnergy` | — | `2.03 µs` | `2.00 µs` | — | `3.90 µs` | `3.80 µs` |
+| `gridInterpolateForce` | `7.31 µs` | `7.63 µs` | `8.12 µs` (vs `6.87 µs` fixed) | `7.68 µs` | `7.64 µs` | `7.68 µs` |
+| **Total GPU CPH kernels** | `118.8 µs` | `35.09 µs` | **`27.22 µs`** (`-22%`, **4.4×** vs Opt 1+2) | `176.4 µs` | `57.63 µs` | **`41.91 µs`** (`-27%`, **4.2×** vs Opt 1+2) |
+
+#### 2.8.3 Key Takeaways
+1. **Single-digit calibration and no-constraint overhead achieved** on both box sizes (`+7.1%`–`+8.7%`), with full CpHMD down to **`+10.4%`** (6k waters, 1 site) and **`+13.9%`–`+14.9%`** even at 50 titratable sites + 120 buffer ions (`470` titratable atoms).
+2. **Low-site SM occupancy win from multi-warp direct $\phi_i$ (`5278ce7`)**: `cph_noconstraint_1site` dropped **`-44%`** (`+33.2 µs` $\to$ `+18.4 µs` on 3k waters), and `computeConstantPHDirectAndSelfPhi` improved across both 1 site (`-18%`) and 50 sites (`-34%`, **1.52×**).
+3. **Zero-division Horner polynomials + 1-barrier warp-shuffle reductions (`0950088`)** cut `finalizeConstantPHPostPme` by **`~33%`** (`12.14 -> 8.00 µs` 1-site, `13.97 -> 9.50 µs` 50-site, `11.37 -> 7.60 µs` calib) and `integrateAndConstrainLambda` by `9–14%`.
+4. **Flat site scaling & zero extra host–device syncs**: Going from 1 to 50 sites on 3,000 waters adds only **`+4.1 µs/step`** (`+12.0%` $\to$ `+13.9%`). `nsys` `cuda_gpu_mem_time_sum` confirms zero extra DtoH syncs (`5,995` in `fixed_charge`, `5,983` in `cph_calib_1site`, `6,080` in `cph_full_50sites`).
+
 ---
 
-## 3. Remaining TODO Subtasks
+## 3. Remaining TODO Subtasks & Next Priority
 
-### 5.8 Re-Profile Optimization 4 on Colab CUDA (`--nsys`) + Import Protein Benchmarks
-- Build & verify **95/95 tests** locally (`Reference`, `CPU`, `OpenCL`, `Metal`), run large-system accuracy cross-checks (`max_dE < 1e-11`, `max_dLam10 < 1e-6`), verify no Metal ablation regression, push to `origin/cphmd-aho2022` + `origin/main` (NEVER `upstream`!), and run on Colab CUDA:
-  ```bash
-  OMM_CPH_PLATFORMS=CUDA pixi run test
-  pixi run profile-cuda -- --platform CUDA --n-waters 3000 6000 --steps 2000 --nsys \
-      --json-out docs/cuda_profile_report_opt4.json
-  ```
-- Also import the Colab protein benchmark outputs (`TYR`/`CYS`/`GLU` validation, `BBL` `1W4H`, `HEWL` `2LZT`) into `docs/` and confirm accuracy remains unchanged.
-- Only if `5.8` `nsys` still shows meaningful overhead: evaluate running `computeConstantPHDirectAndSelfPhi` concurrently with PME reciprocal space (`pmeQueue` overlap) or CUDA Graph capture.
+- **New Top Project Priority**: See **Workstream 7** in [../HANDOFF.md](../HANDOFF.md) and [PROGRESS.md](PROGRESS.md) — **new-compound parameterization docs/infra/scripts** + starting the **Amber ff14SB + TIP3P parameterization/validation workstream**.
+- **Protein benchmark import (Workstream 4)**: Import running Colab protein benchmark outputs (`TYR`/`CYS`/`GLU` validation, `BBL` `1W4H`, `HEWL` `2LZT`) into `docs/` once complete and confirm accuracy remains unchanged.
+- **Optional future GPU overlap**: Only if further CUDA speedup is desired after Workstream 7, evaluate running `computeConstantPHDirectAndSelfPhi` concurrently with PME reciprocal space (`pmeQueue` overlap) or CUDA Graph capture.
 
 ### 5.9 `NVIDIA/cuPotential` (`nv-openmm-plugin`) Integration Study
 Subtask **5.2** already removed the `computeNonbonded` dependency, leaving 4 clean integration boundaries to evaluate against `NVIDIA/cuPotential`'s public plugin repo/headers:

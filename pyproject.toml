@@ -66,6 +66,7 @@ build = { cmd = "bash scripts/build_openmm.sh all", description = "Clone (if nee
 verify-platforms = { cmd = "python -c \"import openmm; print('openmm:', openmm.__file__); print('platforms:', [openmm.Platform.getPlatform(i).getName() for i in range(openmm.Platform.getNumPlatforms())])\"", description = "Print installed OpenMM path and available platforms" }
 test-unit = { cmd = "pytest -v tests/test_workflow_units.py", description = "Run fast pure-Python workflow unit tests" }
 calibrate = { cmd = "python scripts/calibrate_charmm36m.py", description = "Run CHARMM36m + TIP3P model-compound TI/IBR calibration and validation" }
+calibrate-compound = { cmd = "python scripts/calibrate_compound.py", description = "Run force-field-agnostic model-compound or custom ligand TI/IBR calibration and validation" }
 benchmark-protein = { cmd = "python scripts/benchmark_protein_pka.py", description = "Run protein pKa validation benchmark (Cardiotoxin V, BBL, or HEWL)" }
 profile-cuda = { cmd = "python scripts/profile_cuda_cphmd.py", description = "Run GPU/CUDA ConstantPHForce kernel ablation and optional nsys profiler" }
 

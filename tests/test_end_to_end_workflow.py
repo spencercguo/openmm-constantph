@@ -803,3 +803,105 @@ def test_ph_replica_exchange_end_to_end(platform_name: str, tmp_path: Path):
     assert deprot_fracs[0] < deprot_fracs[1] < deprot_fracs[2]
     fit = fit_titration_curve(ph_values, deprot_fracs, stderrs=stderrs, fix_hill_n=True)
     assert fit.pka == pytest.approx(4.5, abs=0.35)
+
+
+@pytest.mark.parametrize("platform_name", PLATFORMS)
+def test_amber14sb_capped_asp_and_his_dynamics(platform_name: str):
+    """Build Amber ff14SB ACE-ASH-NME and ACE-HIP-NME with coulomb14_scale=1/1.2 and run short CpHMD."""
+    from omm_cph import build_capped_amino_acid, default_amber14sb_library
+
+    lib = default_amber14sb_library()
+    for rname, expected_mid in [("ASP", "ASH"), ("HIS", "HIP")]:
+        mod, system, nb = build_capped_amino_acid(
+            rname,
+            cap="NME",
+            box_nm=2.2,
+            nonbonded_cutoff_nm=0.8,
+            forcefield="amber14sb",
+        )
+        builder = ConstantPHBuilder(
+            library=lib,
+            pH=4.0 if rname == "ASP" else 6.5,
+            temperature=300.0,
+            lambda_mass=5.0,
+            thermostat_tau=2.0,
+            use_charge_constraints=True,
+            use_multisite_constraints=True,
+            check_lambda_bounds=False,
+        )
+        mid_res = next(r for r in mod.topology.residues() if r.name == expected_mid)
+        builder.register_site_from_residue(mod.topology, mid_res, type_name=rname)
+        if rname == "ASP":
+            assert builder.lower_carboxyl_dihedral_barriers(system, mod.topology, target_barrier_kj=2.0) > 0
+        builder.add_buffer_particles(
+            mod, mod.positions, system, nb, n_buffers=4, min_solute_distance_nm=0.4
+        )
+        cph, _ = builder.build_constant_ph_force(system, mod.topology, nb, coulomb14_scale=None)
+        assert cph.getNumScaled14Exceptions() > 0
+        _, _, scale0 = cph.getScaled14ExceptionParameters(0)
+        assert scale0 == pytest.approx(1.0 / 1.2, abs=1e-12)
+
+        q_nb_init = sum(
+            nb.getParticleParameters(i)[0].value_in_unit(unit.elementary_charge)
+            for i in range(nb.getNumParticles())
+        )
+        assert q_nb_init == pytest.approx(0.0, abs=1e-5)
+
+        integrator = openmm.LangevinMiddleIntegrator(300.0, 1.0, 0.002)
+        sim = ConstantPHSimulation(
+            mod.topology,
+            system,
+            integrator,
+            cph,
+            platform=_make_platform(platform_name),
+            positions=mod.positions,
+            multisite_ph_tracking_states=builder.ph_tracking_states,
+        )
+        sim.minimize(maxIterations=100)
+        sim.run_production(steps=20)
+        state = sim.context.getState(getEnergy=True)
+        assert math.isfinite(state.getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole))
+        lams = sim.get_lambdas()
+        assert np.all(np.isfinite(lams))
+        assert abs(_compute_total_charge_from_lambdas(cph, nb, lams)) < 1e-5
+
+
+def test_calibrate_compound_cli_smoke_and_resume(tmp_path: Path):
+    """Smoke-test scripts/calibrate_compound.py --forcefield amber14sb and --resume on CPU."""
+    import json
+    from scripts.calibrate_compound import main as calibrate_main
+
+    out_lib = tmp_path / "amber_smoke.json"
+    rep_json = tmp_path / "amber_smoke_report.json"
+    base_args = [
+        "--forcefield", "amber14sb",
+        "--platform", "CPU",
+        "--residues", "BUF", "ASP",
+        "--box-nm", "2.2",
+        "--cutoff-nm", "0.8",
+        "--no-barostat",
+        "--npt-equil-steps", "10",
+        "--ti-equil-steps", "5",
+        "--ti-prod-steps", "10",
+        "--ibr-rounds", "1",
+        "--ibr-equil-steps", "5",
+        "--ibr-prod-steps", "10",
+        "--val-equil-steps", "5",
+        "--val-prod-steps", "20",
+        "--sample-interval", "5",
+        "--degree-buf", "2",
+        "--degree-1d", "2",
+        "--ibr-degree", "2",
+        "--output-lib", str(out_lib),
+        "--report-json", str(rep_json),
+    ]
+    assert calibrate_main(base_args) == 0
+    assert out_lib.exists() and rep_json.exists()
+    rep = json.loads(rep_json.read_text(encoding="utf-8"))
+    assert set(rep["calibration"].keys()) == {"BUF", "ASP"}
+    assert "ASP" in rep["validation"]
+    assert rep["settings"]["coulomb14_scale"] == pytest.approx(1.0 / 1.2, abs=1e-12)
+
+    # Re-running with --resume and --input-lib skips completed species cleanly
+    assert calibrate_main(base_args + ["--resume", "--input-lib", str(out_lib)]) == 0
+

@@ -497,7 +497,7 @@ Review the detailed support matrix, force-field requirements, and parameter cali
 ### Calibration status of built-in residues
 
 - `calibrated_charmm36m_library()` loads the bundled OpenMM CHARMM36m + TIP3P Metal-calibrated parameter set (`omm_cph/data/charmm36m_tip3p_calibrated.json`, `calibrated=True` for `BUF`, `ASP`, `GLU`, 3-state `HIS`, `LYS`, `TYR`, `CYS`; see `docs/calibration_charmm36m_report.json`). For tighter $\pm 0.1$ pH unit production polishing via multi-ns CUDA sampling, run `bash scripts/colab_calibrate_charmm36m.sh`.
-- `default_charmm36m_library()` and `default_amber14sb_library()` provide uncalibrated charge templates (`calibrated=False`) for custom calibration workflows.
+- `default_charmm36m_library()` and `default_amber14sb_library()` provide uncalibrated charge templates (`calibrated=False`) for custom calibration workflows. For step-by-step instructions on calibrating Amber ff14SB, non-standard residues, or small-molecule ligands with `scripts/calibrate_compound.py` (Pixi task `calibrate-compound`), see [07_PARAMETERIZING_NEW_COMPOUNDS.md](07_PARAMETERIZING_NEW_COMPOUNDS.md).
 
 | Group type | States | Reference $\text{p}K_a$ | Default `dvdl_coefficients` source | `calibrated` flag |
 | :--- | :--- | :--- | :--- | :--- |

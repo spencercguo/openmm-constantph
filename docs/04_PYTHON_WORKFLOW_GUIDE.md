@@ -3,7 +3,7 @@
 This guide documents the end-to-end Python workflow provided by the `omm_cph` package built on top of OpenMM's native `ConstantPHForce`. It replicates the `phbuilder` (Jansen et al., JCIM 2024) + Aho/Buslaev (JCTC 2022) protocol natively in OpenMM.
 
 > [!NOTE]
-> `omm_cph/parameters.py` ships with CHARMM36m charge definitions for `ASP`, `GLU`, 3-state `HIS` (`HSP`/`HSD`/`HSE`), `LYS`, `TYR`, `CYS`, and Buslaev `BUF` (`BufferSpec`). `ASP` and `GLU` carry `gromacs-constantph` reference coefficients (`calibrated=False`), while `HIS`, `LYS`, `TYR`, `CYS`, and `BUF` carry `[0.0]` placeholders (`calibrated=False`) awaiting production CHARMM36m + TIP3P OpenMM calibration via `omm_cph.calibration`.
+> Use `calibrated_charmm36m_library()` for multi-ns CUDA-calibrated CHARMM36m + TIP3P parameters (`BUF`, `ASP`, `GLU`, 3-state `HIS`, `LYS`, `TYR`, `CYS`). `default_charmm36m_library()` and `default_amber14sb_library()` (including `TYR`, `HIS` `default_barrier=2.5`, and `coulomb14_scale = 1/1.2`) ship with uncalibrated templates (`calibrated=False`). For calibrating Amber ff14SB, new residues, or custom ligands, see [07_PARAMETERIZING_NEW_COMPOUNDS.md](07_PARAMETERIZING_NEW_COMPOUNDS.md) and `pixi run calibrate-compound`.
 
 ---
 
@@ -65,7 +65,7 @@ cph_force, site_metadata = builder.build_constant_ph_force(
 
 ## Step B: Calibrating New Titratable Groups ($V^{\text{MM}}$ Polynomial & IBR)
 
-To parameterize a titratable group for a given force field, water model, and electrostatic cutoff, calibrate $V^{\text{MM}}(\boldsymbol{\lambda})$ on a blocked model compound (e.g., `ACE-X-NH2`) in explicit solvent so the net free-energy change vanishes at $\text{pH} = \text{p}K_a^{\text{ref}}$.
+To parameterize a titratable group for a given force field, water model, and electrostatic cutoff, calibrate $V^{\text{MM}}(\boldsymbol{\lambda})$ on a blocked model compound (e.g., `ACE-X-NH2` / `ACE-X-NME`) in explicit solvent so the net free-energy change vanishes at $\text{pH} = \text{p}K_a^{\text{ref}}$. For the complete guide covering topology conventions, JSON schema, Amber ff14SB, custom ligands, and `pixi run calibrate-compound`, see [07_PARAMETERIZING_NEW_COMPOUNDS.md](07_PARAMETERIZING_NEW_COMPOUNDS.md).
 
 ### B.1 1D Thermodynamic Integration (`run_ti_calibration_1d`)
 Runs fixed-$\lambda$ windows (`cph.setCalibrationMode(True)`) across `lambda_grid`, records block-averaged $\langle \partial V_{\text{elec}} / \partial \lambda \rangle$ via `getDvdlComponents(context)[0]`, and fits `dvdl_coefficients` (descending powers of $\lambda$):

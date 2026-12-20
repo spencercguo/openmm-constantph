@@ -750,28 +750,48 @@ def test_simplex_grid_and_multisite_ti_and_ibr():
 
 
 def test_amber14sb_library_charges_and_14_scale():
-    """Verify Amber ff14SB library exact integer charges, aliases, and 1/1.2 1-4 scaling."""
+    """Verify Amber ff14SB library exact integer charges, aliases, barriers, and 1/1.2 1-4 scaling."""
     lib = default_amber14sb_library()
     assert lib.forcefield_name == "Amber14SB"
     assert lib.coulomb14_scale == pytest.approx(1.0 / 1.2, abs=1e-12)
 
-    for rname, q0_exp, q1_exp in [
-        ("ASP", 0.0, -1.0),
-        ("GLU", 0.0, -1.0),
-        ("LYS", 1.0, 0.0),
-        ("CYS", 0.0, -1.0),
+    for rname, q0_exp, q1_exp, pka_exp in [
+        ("ASP", 0.0, -1.0, 3.65),
+        ("GLU", 0.0, -1.0, 4.25),
+        ("LYS", 1.0, 0.0, 10.4),
+        ("TYR", 0.0, -1.0, 9.8),
+        ("CYS", 0.0, -1.0, 8.55),
     ]:
         rt = lib.resolve_residue_type(rname)
         assert rt.net_charge(None) == pytest.approx(q0_exp, abs=1e-4)
         assert rt.net_charge(0) == pytest.approx(q1_exp, abs=1e-4)
+        assert rt.states[0].reference_pka == pytest.approx(pka_exp)
+
+    # Check Amber TYR phenolate symmetry and zeroed HH dummy charge
+    tyr = lib.resolve_residue_type("TYM")
+    assert tyr.name == "TYR"
+    q1_tyr = tyr.states[0].charges
+    assert q1_tyr["HH"] == pytest.approx(0.0)
+    assert q1_tyr["CD1"] == pytest.approx(q1_tyr["CD2"])
+    assert q1_tyr["HD1"] == pytest.approx(q1_tyr["HD2"])
+    assert q1_tyr["CE1"] == pytest.approx(q1_tyr["CE2"])
+    assert q1_tyr["HE1"] == pytest.approx(q1_tyr["HE2"])
 
     his = lib.resolve_residue_type("HIP")
     assert his.name == "HIS" and his.is_multisite
+    assert his.default_barrier == pytest.approx(2.5)
     assert his.net_charge(0) == pytest.approx(1.0, abs=1e-4)
     assert his.net_charge(1) == pytest.approx(0.0, abs=1e-4)
     assert his.net_charge(2) == pytest.approx(0.0, abs=1e-4)
     assert his.states[1].reference_pka == pytest.approx(6.92)
     assert his.states[2].reference_pka == pytest.approx(6.53)
+
+    # Alias checks across Amber naming conventions
+    for alias, canon in [
+        ("ASH", "ASP"), ("GLH", "GLU"), ("HIP", "HIS"), ("HID", "HIS"),
+        ("HIE", "HIS"), ("LYN", "LYS"), ("CYM", "CYS"), ("TYM", "TYR"), ("TYD", "TYR"),
+    ]:
+        assert lib.resolve_residue_type(alias).name == canon
 
 
 def test_calibrated_charmm36m_library_loads_all_residues():
@@ -1028,3 +1048,126 @@ def test_add_missing_terminal_oxt_multichain_and_charmm36():
     fixed.addHydrogens(ff, pH=7.0)
     system = ff.createSystem(fixed.topology)
     assert system.getNumParticles() == fixed.topology.getNumAtoms()
+
+
+def test_calibrated_amber14sb_library_roundtrip_and_missing(tmp_path):
+    """Verify calibrated_amber14sb_library raises when missing and roundtrips JSON cleanly."""
+    from omm_cph import calibrated_amber14sb_library
+
+    with pytest.raises(FileNotFoundError, match="calibrate_compound.py"):
+        calibrated_amber14sb_library(tmp_path / "missing_amber14sb.json")
+
+    lib = default_amber14sb_library()
+    lib.residues["TYR"].states[0].dvdl_coefficients = [1.0, -2.0, 3.0]
+    lib.residues["TYR"].calibrated = True
+    out = tmp_path / "amber14sb_tip3p_calibrated.json"
+    save_parameter_library(lib, out)
+
+    loaded = calibrated_amber14sb_library(out)
+    assert loaded.forcefield_name == "Amber14SB"
+    assert loaded.coulomb14_scale == pytest.approx(1.0 / 1.2, abs=1e-12)
+    assert loaded.residues["TYR"].calibrated is True
+    assert loaded.residues["TYR"].states[0].dvdl_coefficients == pytest.approx([1.0, -2.0, 3.0])
+    assert loaded.residues["HIS"].default_barrier == pytest.approx(2.5)
+
+
+def test_builder_amide_h_aliasing():
+    """Verify ConstantPHBuilder aliases backbone amide H <-> HN safely."""
+    @dataclass
+    class _MockRes:
+        index: int
+        name: str
+        id: str
+        _atoms: list
+        chain: object = None
+
+        def atoms(self):
+            return self._atoms
+
+    topo = SimpleNamespace(bonds=lambda: [])
+    # Amber library expects H; give CHARMM HN
+    amber_builder = ConstantPHBuilder(library=default_amber14sb_library(), pH=7.0)
+    asp_charmm_hn = _MockRes(
+        0, "ASP", "1",
+        [_MockAtom(i, n) for i, n in enumerate(["N", "HN", "CA", "HA", "CB", "HB2", "HB3", "CG", "OD1", "OD2", "HD2", "C", "O"])],
+    )
+    site_a = amber_builder.register_site_from_residue(topo, asp_charmm_hn)
+    assert "HN" in site_a.atom_names
+    assert len(set(site_a.particle_indices)) == len(site_a.particle_indices)
+
+
+def test_amber14sb_capped_models_and_buffer_box():
+    """Verify Amber ff14SB ACE-X-(NME|NHE) builders, BUF box, and ConstantPHBuilder neutrality."""
+    import openmm.unit as unit
+    from omm_cph import build_buffer_calibration_box, build_capped_amino_acid
+
+    lib = default_amber14sb_library()
+    for rname, expected_mid in [
+        ("ASP", "ASH"), ("GLU", "GLH"), ("HIS", "HIP"),
+        ("LYS", "LYS"), ("TYR", "TYR"), ("CYS", "CYS"),
+    ]:
+        mod, sys, nb = build_capped_amino_acid(
+            rname, cap="NME", box_nm=2.2, nonbonded_cutoff_nm=0.8, forcefield="amber14sb"
+        )
+        assert not nb.getUseSwitchingFunction()
+        solute_res = [r for r in mod.topology.residues() if r.name != "HOH"]
+        assert [r.name for r in solute_res] == ["ACE", expected_mid, "NME"]
+
+        builder = ConstantPHBuilder(library=lib, pH=7.0, use_charge_constraints=True, use_multisite_constraints=True)
+        builder.register_site_from_residue(mod.topology, solute_res[1], type_name=rname)
+        if rname in ("ASP", "GLU"):
+            assert builder.lower_carboxyl_dihedral_barriers(sys, mod.topology, target_barrier_kj=2.0) > 0
+        builder.add_buffer_particles(mod, mod.positions, sys, nb, n_buffers=4, min_solute_distance_nm=0.4)
+        cph, _ = builder.build_constant_ph_force(sys, mod.topology, nb, coulomb14_scale=None)
+        assert cph.getNumScaled14Exceptions() > 0
+        q_tot = sum(nb.getParticleParameters(i)[0].value_in_unit(unit.elementary_charge) for i in range(nb.getNumParticles()))
+        assert q_tot == pytest.approx(0.0, abs=1e-5)
+
+    # Also spot-check NHE cap on ASP
+    mod_nhe, _, _ = build_capped_amino_acid(
+        "ASP", cap="NHE", box_nm=2.2, nonbonded_cutoff_nm=0.8, forcefield="amber14sb"
+    )
+    solute_nhe = [r for r in mod_nhe.topology.residues() if r.name != "HOH"]
+    assert [r.name for r in solute_nhe] == ["ACE", "ASH", "NHE"]
+
+    # Pure Amber TIP3P buffer box without switching
+    mod_buf, _, nb_buf = build_buffer_calibration_box(
+        box_nm=2.0, nonbonded_cutoff_nm=0.8, forcefield="amber14sb"
+    )
+    assert not nb_buf.getUseSwitchingFunction()
+    assert mod_buf.topology.getNumAtoms() > 0
+
+
+def test_build_solvated_solute_box_custom_pdb(tmp_path):
+    """Verify build_solvated_solute_box loads a user PDB, solvates, and feeds ConstantPHBuilder."""
+    import openmm.app as app
+    import openmm.unit as unit
+    from omm_cph import build_capped_amino_acid, build_solvated_solute_box
+
+    mod_ref, _, _ = build_capped_amino_acid(
+        "ASP", cap="NME", box_nm=2.2, nonbonded_cutoff_nm=0.8, forcefield="amber14sb"
+    )
+    waters = [r for r in mod_ref.topology.residues() if r.name == "HOH"]
+    mod_ref.delete(waters)
+    pdb_path = tmp_path / "ace_ash_nme.pdb"
+    with pdb_path.open("w", encoding="utf-8") as fh:
+        app.PDBFile.writeFile(mod_ref.topology, mod_ref.positions, fh)
+
+    mod, sys, nb = build_solvated_solute_box(
+        forcefield_files=("amber14/protein.ff14SB.xml", "amber14/tip3p.xml"),
+        solute_path=pdb_path,
+        box_nm=2.2,
+        nonbonded_cutoff_nm=0.8,
+        switch_distance_nm=None,
+    )
+    assert any(r.name == "HOH" for r in mod.topology.residues())
+    assert sys.usesPeriodicBoundaryConditions()
+    assert not nb.getUseSwitchingFunction()
+    builder = ConstantPHBuilder(library=default_amber14sb_library(), pH=4.0)
+    ash_res = next(r for r in mod.topology.residues() if r.name in ("ASH", "ASP"))
+    builder.register_site_from_residue(mod.topology, ash_res, type_name="ASP")
+    builder.add_buffer_particles(mod, mod.positions, sys, nb, n_buffers=4, min_solute_distance_nm=0.4)
+    cph, _ = builder.build_constant_ph_force(sys, mod.topology, nb, coulomb14_scale=None)
+    assert cph.getNumSites() == 2
+    q_tot = sum(nb.getParticleParameters(i)[0].value_in_unit(unit.elementary_charge) for i in range(nb.getNumParticles()))
+    assert q_tot == pytest.approx(0.0, abs=1e-5)

@@ -28,9 +28,11 @@ from omm_cph import (
     ConstantPHBuilder,
     ConstantPHSimulation,
     PHReplicaExchange,
+    calibrated_amber14sb_library,
     calibrated_charmm36m_library,
     compute_multisite_populations,
     compute_protonation_fraction,
+    default_amber14sb_library,
     default_charmm36m_library,
     fit_titration_curve,
     load_parameter_library,
@@ -205,10 +207,10 @@ def _prepare_protonated_protein(
     padding_nm: float,
     ionic_strength_molar: float,
     cutoff_nm: float,
-    switch_nm: float,
+    switch_nm: Optional[float],
     forcefield_files: Sequence[str] = ("charmm36.xml", "charmm36/water.xml"),
 ) -> Tuple[app.Modeller, openmm.System, openmm.NonbondedForce]:
-    """Strip waters/heterogens, protonate titratable residues, solvate, and build CHARMM36m System."""
+    """Strip waters/heterogens, protonate titratable residues, solvate, and build System."""
     pdb = app.PDBFile(str(pdb_path))
     ff = app.ForceField(*forcefield_files)
     modeller = app.Modeller(pdb.topology, pdb.positions)
@@ -266,14 +268,15 @@ def _prepare_protonated_protein(
         ionicStrength=float(ionic_strength_molar) * unit.molar,
         neutralize=True,
     )
-    system = ff.createSystem(
-        modeller.topology,
-        nonbondedMethod=app.PME,
-        nonbondedCutoff=float(cutoff_nm) * unit.nanometer,
-        switchDistance=float(switch_nm) * unit.nanometer,
-        constraints=app.HBonds,
-        ewaldErrorTolerance=5e-4,
-    )
+    sys_kwargs: Dict[str, Any] = {
+        "nonbondedMethod": app.PME,
+        "nonbondedCutoff": float(cutoff_nm) * unit.nanometer,
+        "constraints": app.HBonds,
+        "ewaldErrorTolerance": 5e-4,
+    }
+    if switch_nm is not None:
+        sys_kwargs["switchDistance"] = float(switch_nm) * unit.nanometer
+    system = ff.createSystem(modeller.topology, **sys_kwargs)
     nb_force = next(f for f in system.getForces() if isinstance(f, openmm.NonbondedForce))
     return modeller, system, nb_force
 
@@ -376,15 +379,28 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
         help="Built-in experimental benchmark protein (default: cardiotoxinv).",
     )
     parser.add_argument("--pdb", type=Path, default=None, help="Optional custom PDB file (overrides --benchmark download).")
-    parser.add_argument("--library", type=Path, default=None, help="Parameter library JSON (defaults to calibrated CHARMM36m if available).")
+    parser.add_argument(
+        "--forcefield",
+        type=str,
+        default="charmm36m",
+        choices=["charmm36m", "amber14sb"],
+        help="Force-field preset (default: charmm36m).",
+    )
+    parser.add_argument(
+        "--ff-xml",
+        nargs="+",
+        default=None,
+        help="Optional override for OpenMM ForceField XML files.",
+    )
+    parser.add_argument("--library", type=Path, default=None, help="Parameter library JSON (defaults to calibrated library for --forcefield if available).")
     parser.add_argument("--platform", type=str, default="auto", help="OpenMM platform (auto, CUDA, Metal, CPU).")
     parser.add_argument("--mode", type=str, default="remd", choices=["remd", "series"], help="Sampling mode: pH-REMD or pH series (default: remd).")
     parser.add_argument("--ph-values", type=float, nargs="+", default=None, help="pH ladder (defaults to benchmark preset).")
     parser.add_argument("--titratable-types", type=str, nargs="+", default=None, help="Titratable residue types (e.g. ASP GLU HIS).")
     parser.add_argument("--padding-nm", type=float, default=1.0, help="Solvent padding around protein in nm (default: 1.0).")
     parser.add_argument("--ionic-strength", type=float, default=0.15, help="NaCl ionic strength in M (default: 0.15).")
-    parser.add_argument("--cutoff-nm", type=float, default=1.2, help="PME/LJ cutoff in nm (default: 1.2).")
-    parser.add_argument("--switch-nm", type=float, default=1.0, help="LJ switching distance in nm (default: 1.0).")
+    parser.add_argument("--cutoff-nm", type=float, default=None, help="PME/LJ cutoff in nm (default: 1.2 charmm36m, 1.0 amber14sb).")
+    parser.add_argument("--switch-nm", type=str, default="auto", help="LJ switching distance in nm, 'none', or 'auto' (default: auto).")
     parser.add_argument("--temperature", type=float, default=300.0, help="Temperature in K (default: 300.0).")
     parser.add_argument("--dt-ps", type=float, default=0.002, help="Timestep in ps (default: 0.002).")
     parser.add_argument("--barrier-kj", type=float, default=5.0, help="Double-well barrier in kJ/mol (default: 5.0).")
@@ -404,8 +420,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     tit_types = list(args.titratable_types) if args.titratable_types is not None else list(spec["titratable_types"])
     exp_pka: Dict[str, float] = dict(spec["experimental_pka"]) if args.pdb is None else {}
 
+    if args.forcefield == "amber14sb":
+        ff_files: Tuple[str, ...] = tuple(args.ff_xml) if args.ff_xml else ("amber14/protein.ff14SB.xml", "amber14/tip3p.xml")
+        cutoff_nm = 1.0 if args.cutoff_nm is None else float(args.cutoff_nm)
+    else:
+        ff_files = tuple(args.ff_xml) if args.ff_xml else ("charmm36.xml", "charmm36/water.xml")
+        cutoff_nm = 1.2 if args.cutoff_nm is None else float(args.cutoff_nm)
+
+    sw_raw = args.switch_nm.strip().lower()
+    if sw_raw == "auto":
+        switch_nm: Optional[float] = 1.0 if args.forcefield == "charmm36m" else None
+    elif sw_raw in ("none", "off", "null"):
+        switch_nm = None
+    else:
+        switch_nm = float(args.switch_nm)
+
     if args.library is not None:
         lib = load_parameter_library(args.library)
+    elif args.forcefield == "amber14sb":
+        try:
+            lib = calibrated_amber14sb_library()
+        except FileNotFoundError:
+            print("WARNING: Calibrated Amber ff14SB library not found; falling back to default_amber14sb_library().", flush=True)
+            lib = default_amber14sb_library()
     else:
         try:
             lib = calibrated_charmm36m_library()
@@ -418,15 +455,16 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     pdb_path = args.pdb if args.pdb is not None else _fetch_pdb(spec["pdb_id"], args.output_dir / f"{spec['pdb_id']}.pdb")
 
     print(f"=== Protein pKa Benchmark: {spec['description']} ===", flush=True)
-    print(f"Platform: {platform.getName()} | Mode: {args.mode} | pH: {ph_values}", flush=True)
+    print(f"Platform: {platform.getName()} | Forcefield: {args.forcefield} | Mode: {args.mode} | pH: {ph_values}", flush=True)
 
     modeller, base_system, _ = _prepare_protonated_protein(
         pdb_path=pdb_path,
         titratable_types=tit_types,
         padding_nm=args.padding_nm,
         ionic_strength_molar=args.ionic_strength,
-        cutoff_nm=args.cutoff_nm,
-        switch_nm=args.switch_nm,
+        cutoff_nm=cutoff_nm,
+        switch_nm=switch_nm,
+        forcefield_files=ff_files,
     )
     base_system_xml = openmm.XmlSerializer.serialize(base_system)
     print(f"Prepared solvated system: {base_system.getNumParticles()} atoms", flush=True)
@@ -583,6 +621,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     summary: Dict[str, Any] = {
         "benchmark": args.benchmark,
+        "forcefield": args.forcefield,
+        "forcefield_files": list(ff_files),
         "elapsed_s": time.perf_counter() - t0,
         "pH_values": ph_values,
         "sites": site_reports,
