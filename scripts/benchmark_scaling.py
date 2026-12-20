@@ -105,16 +105,16 @@ def _build_benchmark_system(
     # Local offsets within +/- 0.12 nm of slot center
     local_offsets = [
         np.array([-0.10, 0.00, 0.00]),
-        np.array([-0.10, 0.09, 0.00]),
-        np.array([-0.10, -0.09, 0.00]),
+        np.array([-0.14, 0.08, 0.05]),
+        np.array([-0.14, -0.08, 0.05]),
         np.array([0.00, 0.00, 0.00]),
         np.array([0.07, 0.08, 0.00]),
         np.array([0.07, -0.08, 0.00]),
         np.array([0.13, -0.08, 0.05]),
     ]
     masses_7 = [12.011, 1.008, 1.008, 12.011, 15.999, 15.999, 1.008]
-    sigmas_7 = [0.34, 0.24, 0.24, 0.34, 0.30, 0.30, 0.05]
-    eps_7 = [0.40, 0.10, 0.10, 0.40, 0.50, 0.50, 0.00]
+    sigmas_7 = [0.34, 0.24, 0.24, 0.34, 0.30, 0.30, 0.04]
+    eps_7 = [0.40, 0.10, 0.10, 0.40, 0.50, 0.50, 0.192464]
 
     for s_idx in range(max_sites):
         ctr = slot_centers[s_idx]
@@ -138,6 +138,10 @@ def _build_benchmark_system(
         angles.addAngle(base + 0, base + 3, base + 4, 2.1, 400.0)
         angles.addAngle(base + 0, base + 3, base + 5, 2.0, 400.0)
         angles.addAngle(base + 3, base + 5, base + 6, 1.9, 300.0)
+        angles.addAngle(base + 1, base + 0, base + 2, 1.91, 300.0)
+        angles.addAngle(base + 1, base + 0, base + 3, 1.91, 300.0)
+        angles.addAngle(base + 2, base + 0, base + 3, 1.91, 300.0)
+        angles.addAngle(base + 4, base + 3, base + 5, 2.15, 600.0)
 
         # Exclusions for 1-2/1-3 and scaled 1-4 exceptions
         bonded_12_13 = [

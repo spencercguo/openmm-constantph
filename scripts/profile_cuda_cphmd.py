@@ -61,11 +61,19 @@ def _attach_cph_force(
     cph.setUseChargeConstraints(use_charge_constraints)
     cph.setUseMultiStateConstraints(True)
     cph.setCalibrationMode(calibration_mode)
+    cph.setRandomNumberSeed(42)
 
-    # Generic ASP-like 7-atom 2-state group type
+    # Generic ASP-like 7-atom 2-state group type (calibrated CHARMM36m coefficients)
     q0 = [-0.21, 0.09, 0.09, 0.75, -0.55, -0.61, 0.44]
     q1 = [-0.28, 0.09, 0.09, 0.62, -0.76, -0.76, 0.00]
-    coeffs = [0.0, 0.0, 0.0, 0.0, -500.0, 40.0]
+    coeffs = [
+        185.59477315983162,
+        -745.9505923412594,
+        815.6593426242634,
+        -348.7767730235044,
+        -524.197769259578,
+        41.586992570945384,
+    ]
     gt_site = cph.addGroupType("ASP_BENCH", 1, q0)
     cph.setGroupTypeStateParameters(gt_site, 0, q1, 3.65, coeffs)
 
@@ -77,7 +85,14 @@ def _attach_cph_force(
 
     if use_charge_constraints and buffer_indices:
         gt_buf = cph.addGroupType("BUF_BENCH", 1, [-0.5])
-        cph.setGroupTypeStateParameters(gt_buf, 0, [0.5], 0.0, [0.0, 0.0, 0.0, -1000.0, 490.0])
+        buf_coeffs = [
+            -237.80208212307454,
+            185.78099225525986,
+            384.5454738405894,
+            -1111.5865551346765,
+            491.43138524725373,
+        ]
+        cph.setGroupTypeStateParameters(gt_buf, 0, [0.5], 0.0, buf_coeffs)
         n_buf = len(buffer_indices)
         # Charge-neutral initial buffer lambda for n_sites at lam=0.5 (net -0.5*n_sites)
         q_buf_init = 0.5 * n_sites / float(n_buf)
@@ -120,6 +135,7 @@ def _run_case(
     )
     n_atoms = system.getNumParticles()
 
+    cph: Optional[openmm.ConstantPHForce] = None
     if mode == "fixed_charge":
         n_sites = 0
         calib = False
@@ -128,22 +144,22 @@ def _run_case(
         n_sites = 1
         calib = True
         cc = True
-        _attach_cph_force(system, site_groups, buf_indices, exc_14, n_sites, calibration_mode=True, use_charge_constraints=True)
+        cph = _attach_cph_force(system, site_groups, buf_indices, exc_14, n_sites, calibration_mode=True, use_charge_constraints=True)
     elif mode == "cph_calib_50sites":
         n_sites = min(50, max_sites)
         calib = True
         cc = True
-        _attach_cph_force(system, site_groups, buf_indices, exc_14, n_sites, calibration_mode=True, use_charge_constraints=True)
+        cph = _attach_cph_force(system, site_groups, buf_indices, exc_14, n_sites, calibration_mode=True, use_charge_constraints=True)
     elif mode == "cph_noconstraint_1site":
         n_sites = 1
         calib = False
         cc = False
-        _attach_cph_force(system, site_groups, buf_indices, exc_14, n_sites, calibration_mode=False, use_charge_constraints=False)
+        cph = _attach_cph_force(system, site_groups, buf_indices, exc_14, n_sites, calibration_mode=False, use_charge_constraints=False)
     elif mode.startswith("cph_full_"):
         n_sites = min(int(mode.replace("cph_full_", "").replace("sites", "").replace("site", "")), max_sites)
         calib = False
         cc = True
-        _attach_cph_force(system, site_groups, buf_indices, exc_14, n_sites, calibration_mode=False, use_charge_constraints=True)
+        cph = _attach_cph_force(system, site_groups, buf_indices, exc_14, n_sites, calibration_mode=False, use_charge_constraints=True)
     else:
         raise ValueError(f"Unknown mode: {mode}")
 
@@ -152,9 +168,16 @@ def _run_case(
         1.0 / unit.picosecond,
         dt_ps * unit.picosecond,
     )
+    integrator.setRandomNumberSeed(42)
     ctx = openmm.Context(system, integrator, platform)
     ctx.setPositions(positions)
-    openmm.LocalEnergyMinimizer.minimize(ctx, maxIterations=100)
+    if cph is not None and not calib:
+        cph.setCalibrationMode(True)
+        cph.updateParametersInContext(ctx)
+    openmm.LocalEnergyMinimizer.minimize(ctx, maxIterations=250)
+    if cph is not None and not calib:
+        cph.setCalibrationMode(False)
+        cph.updateParametersInContext(ctx)
     ctx.setVelocitiesToTemperature(300.0 * unit.kelvin, 42)
 
     if warmup_steps > 0:

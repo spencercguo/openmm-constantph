@@ -16,6 +16,7 @@
 #
 # Optional environment overrides:
 #   RUN_PROFILE=1            # 1 to run CUDA ablation + nsys profiler (default 1)
+#   RUN_CUDA_TESTS=0         # 1 to run OMM_CPH_PLATFORMS=CUDA pytest suite (default 0)
 #   RUN_VAL_POLISH=1         # 1 to run TYR/CYS/GLU validation polish (default 1)
 #   RUN_BBL=1                # 1 to run BBL (1W4H) pH-REMD benchmark (default 1)
 #   RUN_HEWL=1               # 1 to run HEWL (2LZT) pH-REMD benchmark (default 1)
@@ -55,6 +56,7 @@ FORCE_REBUILD="${FORCE_REBUILD:-0}"
 FORCE_RERUN="${FORCE_RERUN:-0}"
 
 RUN_PROFILE="${RUN_PROFILE:-1}"
+RUN_CUDA_TESTS="${RUN_CUDA_TESTS:-0}"
 RUN_VAL_POLISH="${RUN_VAL_POLISH:-1}"
 RUN_BBL="${RUN_BBL:-1}"
 RUN_HEWL="${RUN_HEWL:-1}"
@@ -115,6 +117,11 @@ else
     echo "OpenMM ConstantPHForce with CUDA already installed; skipping rebuild."
 fi
 pixi run verify-platforms
+
+if [[ "${RUN_CUDA_TESTS}" == "1" ]]; then
+    echo "=== Running CUDA Test Suite ==="
+    OMM_CPH_PLATFORMS=CUDA pixi run test
+fi
 
 # ---------------------------------------------------------------------------
 # Stage 1: CUDA Kernel Ablation + Optional Nsight Systems (nsys) Profiling
