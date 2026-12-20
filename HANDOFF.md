@@ -26,12 +26,13 @@ We have implemented **scalable constant-pH molecular dynamics ($\lambda$-dynamic
 
 | Repo | Path | Branch | Tracking / Remotes | Current HEAD |
 | :--- | :--- | :--- | :--- | :--- |
-| **Outer workspace** | `/Users/Spencer/Documents/scratch/omm_cph` | `main` | `origin` $\to$ `https://github.com/spencercguo/openmm-constantph.git` (`3bc4ea5` on `origin/main`; local docs commit ahead) | See local `HEAD` |
-| **OpenMM 8.7.0 fork** | `/Users/Spencer/Documents/scratch/omm_cph/openmm` | `cphmd-aho2022` | `origin` $\to$ `https://github.com/spencercguo/openmm.git` (`ae13b7a` on `origin/cphmd-aho2022`)<br>`upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`) | `ae13b7a` |
+| **Outer workspace** | `/Users/Spencer/Documents/scratch/omm_cph` | `main` | `origin` $\to$ `https://github.com/spencercguo/openmm-constantph.git` | See local `HEAD` |
+| **OpenMM 8.7.0 fork** | `/Users/Spencer/Documents/scratch/omm_cph/openmm` | `cphmd-aho2022` | `origin` $\to$ `https://github.com/spencercguo/openmm.git` (`e58abd5` on `origin/cphmd-aho2022`)<br>`upstream` $\to$ `https://github.com/openmm/openmm.git` (`pushurl = no_push`) | `e58abd5` |
 
 Key recent commits:
 - **Outer `main`**:
-  - *(Current local commit)*: Import post-Opt-1+2 Colab CUDA profile (`docs/cuda_profile_report_opt12.json`), document untruncated `nsys` diagnosis (`11×` FP64 `cph_df` pack/unpack + serial BUF/constraint loops), and add Optimization 3 spec (`5.5a`–`5.5e`) to `docs/06_CUDA_OPTIMIZATION_PLAN.md`
+  - *(Current commit)*: Document Optimization 3 (`openmm` `e58abd5`) verification (**95/95 tests**, Metal 3k-water ablation `+7.4%` calib / `+23.2%` 100-site) and ready Subtask 5.6 Colab CUDA `--nsys` re-profile
+  - `c227ae0`: Import post-Opt-1+2 Colab CUDA profile (`docs/cuda_profile_report_opt12.json`), document untruncated `nsys` diagnosis (`11×` FP64 `cph_df` pack/unpack + serial BUF/constraint loops), and add Optimization 3 spec (`5.5a`–`5.5e`) to `docs/06_CUDA_OPTIMIZATION_PLAN.md`
   - `3bc4ea5` / `225a7a7` / `645dcd8`: Document Optimization 2 kernel fusion (`ae13b7a`), add `docs/06_CUDA_OPTIMIZATION_PLAN.md`, import baseline CUDA profile report (`docs/cuda_profile_report.json`) & fix `nsys` truncation
   - `35aa28c` / `3b94b8d`: Add CUDA kernel ablation & `nsys` profiler (`scripts/profile_cuda_cphmd.py`, Pixi task `profile-cuda`) and turnkey Colab benchmark+profile runner (`scripts/colab_benchmark_and_profile.sh`)
   - `5c0c3d4`: Import multi-ns CUDA CHARMM36m calibration & Cardiotoxin V (`1CVO`) pH-REMD benchmark (`RMSE = 0.52`, `MAE = 0.51`), fix swapped `ASP42`/`ASP59` reference $\text{p}K_a$s in `scripts/benchmark_protein_pka.py`, upgrade 1D IBR to 5-point bin-averaged Boltzmann DWP wall quadrature (`omm_cph/calibration.py`), and add validation midpoint resets + `--resume` (`scripts/calibrate_charmm36m.py`)
@@ -39,6 +40,7 @@ Key recent commits:
   - `b0e3adb`: Complete CHARMM36m + TIP3P Metal calibration & validation and add Workstream 5 (`CUDA` speedup & `NVIDIA/cuPotential`)
   - `367db96`: Add CHARMM36m calibration pipeline & calibrated library, exact Metropolis pH-REMD (`omm_cph/remd.py`), Amber ff14SB library (`default_amber14sb_library()`), and protein $\text{p}K_a$ benchmark driver (`scripts/benchmark_protein_pka.py`)
 - **OpenMM `cphmd-aho2022`**:
+  - `e58abd5`: **Optimization 3** — Native `double` `cph_df` (`CPH_USE_NATIVE_DOUBLE` via `cc.getSupportsDoublePrecision()`), cooperative block-parallel `phi -> dvdlElec` reduction for large/buffer coordinates (`> 16` atoms), IEEE-754-exact `df_exp`/`df_erfc` tail guards + precomputed `1/s^2`/`1/a^2`, `workGroupSize = min(128, maxBlock)` + cooperative `computeConstraintDiff`, and SM >= 7.0 CUDA `__ballot_sync`/`__shfl_down_sync` scan in `computeConstantPHDirectAndSelfPhi`
   - `ae13b7a`: **Optimization 2** — Fuse `CommonCalcConstantPHForce` kernels (`10` $\to$ `2` single-block launches: `finalizeConstantPHPostPme` and `integrateAndConstrainLambda`) and drop unused `energyMMDev`/`energyPHDev`/`energyDwpDev` buffers, reducing total ConstantPH GPU kernel launches from `15` $\to$ `4` per step
   - `d736ff7`: **Optimization 1** — Restore upstream `computeNonbonded` across `CUDA`/`HIP`/`Metal`/`OpenCL` (`0.0 µs` main-kernel overhead), add standalone grid-strided `computeConstantPHDirectAndSelfPhi` (with `blockCenter`/`blockBoundingBox` culling and per-titratable-atom CSR exclusions & scaled 1-4s), and fuse `scatterTitratableCharges` + `updateScaled14Exceptions` + `updateTitratableExclusions` into single-block `scatterAndUpdateTitratableParameters`
   - `24810a5`: Use native IEEE-754 `double` arithmetic inside `cph_df` under `__CUDA_ARCH__`/`USE_HIP` to avoid CUDA `--use_fast_math` precision loss while keeping `float2` buffer layout
@@ -105,8 +107,8 @@ pixi run benchmark-protein -- --benchmark bbl --platform CUDA --mode remd
 bash scripts/colab_benchmark_and_profile.sh
 ```
 
-### CUDA Kernel Precision Fix (`constantPH.cc`)
-- OpenMM compiles `CUDA` `Common` kernels with `--use_fast_math` (`fmad`/`ftz`/`prec-div=false`), which breaks pure-`float` Dekker/Knuth double-float error-free transformations. In `openmm/platforms/common/src/kernels/constantPH.cc`, the `#elif defined(__CUDA_ARCH__) || defined(USE_HIP)` branch keeps the `float2` buffer layout (`typedef float2 cph_df`) while performing each `cph_df` operation in native IEEE-754 `double` (unaffected by `--use_fast_math`), avoiding fast-math precision loss on NVIDIA/AMD GPUs while preserving pure-`float2` compatibility on `Metal`.
+### CUDA Kernel Precision & Performance (`constantPH.cc`)
+- OpenMM compiles `CUDA` `Common` kernels with `--use_fast_math` (`fmad`/`ftz`/`prec-div=false`), which breaks pure-`float` Dekker/Knuth double-float error-free transformations. Under `CPH_USE_NATIVE_DOUBLE` (enabled whenever `cc.getSupportsDoublePrecision()` is true — `CUDA`, `HIP`, and `cl_khr_fp64`-capable `OpenCL`), `constantPH.cc` uses native `typedef double cph_df` directly (unaffected by `--use_fast_math`, eliminating the `11×` FP64 pack/unpack overhead of `24810a5`), while `Metal` and fp32-only `OpenCL` keep the pure-`float2` Dekker/Knuth path (**zero raw `double`**).
 
 ---
 
@@ -117,7 +119,7 @@ bash scripts/colab_benchmark_and_profile.sh
 2. **Multisite $V^{\text{MM}}$ uses Euler's homogeneous ray line integral** (`ConstantPHMath.cpp:742-765`, symmetric on GPU in `constantPH.cc`):
    Assigned once to `stateIndexInSite == 0` so mixed cross-terms across coupled coordinates are never double-counted.
 3. **Portable double-float `cph_df` in GPU shaders** (`openmm/platforms/common/src/kernels/constantPH.cc`):
-   Three branches: native `typedef double cph_df` when `USE_DOUBLE_PRECISION` is defined; `typedef float2 cph_df` with native IEEE-754 `double` ops (`df_to_double`/`df_from_double`) under `#elif defined(__CUDA_ARCH__) || defined(USE_HIP)` (`24810a5`, immune to CUDA `--use_fast_math`); and pure-`float` Dekker/Knuth `float2` (**zero raw `double`**) otherwise for Apple Silicon Metal / single-precision OpenCL.
+   Two branches: native `typedef double cph_df` when `USE_DOUBLE_PRECISION` or `CPH_USE_NATIVE_DOUBLE` (`cc.getSupportsDoublePrecision()`) is defined (`CUDA`, `HIP`, `cl_khr_fp64` `OpenCL` — immune to CUDA `--use_fast_math` and `11×` faster than `float2 <-> double` emulation); and pure-`float` Dekker/Knuth `float2` (**zero raw `double`**) otherwise for Apple Silicon Metal / single-precision OpenCL.
 4. **Nested `#ifdef` in `pme.cc` `gridInterpolateForce` parameter list** (`openmm/platforms/common/src/kernels/pme.cc:263-267`):
    Uses nested `#ifdef COMPUTE_ELECTROSTATIC_POTENTIAL` / `#ifndef USE_LJPME` instead of `#if defined(...) && !defined(...)` inside the `KERNEL void gridInterpolateForce(...)` signature because `MetalContext::rewriteKernelArgs` (`MetalContext.cpp:344-345`) uses regex `KERNEL void[\s\S]*?\(([\s\S]*?)\)` and truncates at the first `)`.
 5. **SWIG `NO_OUTPUT_ARGS` & C/Fortran wrapper note**:
@@ -156,7 +158,7 @@ bash scripts/colab_benchmark_and_profile.sh
    - Fixed swapped experimental reference $\text{p}K_a$ values for `ASP42` (`3.2`) and `ASP59` (`<= 2.3`, salt bridge with `LYS2`) in `scripts/benchmark_protein_pka.py`.
    - **Verified Cardiotoxin V accuracy**: **RMSE = `0.52`**, **MAE = `0.51`** pH units (`HIS4`: `4.76` vs `5.4`, `GLU17`: `3.55` vs `4.0`, `ASP42`: `3.77` vs `3.2`, `ASP59`: `2.65` vs `<= 2.3`), with healthy REMD acceptance (`18.3%–51.4%`).
    - **Next**: Run `pixi run benchmark-protein -- --benchmark bbl --platform CUDA --mode remd` and `hewl` to expand the Aho et al. (2022) / Buslaev et al. (2022) accuracy baseline before Workstream 5 CUDA kernel optimizations.
-5. **Workstream 5 — Speedup `CUDA` Implementation & Improve Scaling (Optimizations 1 & 2 Profiled on CUDA; Optimization 3 Next; see [docs/06_CUDA_OPTIMIZATION_PLAN.md](docs/06_CUDA_OPTIMIZATION_PLAN.md))**:
+5. **Workstream 5 — Speedup `CUDA` Implementation & Improve Scaling (Optimizations 1–3 Implemented & Locally Verified; Subtask 5.6 Colab CUDA Re-Profile Next; see [docs/06_CUDA_OPTIMIZATION_PLAN.md](docs/06_CUDA_OPTIMIZATION_PLAN.md))**:
    - **Baseline CUDA Profiling (`docs/cuda_profile_report.json`)**:
      - 3,000 waters (9,820 atoms): `231.4 µs/step` (`746.7 ns/day`) fixed vs `351.3 µs/step` (`491.9 ns/day`, `+119.8 µs`, `+51.8%`) 1-site full CpHMD; `390.9 µs/step` (`442.1 ns/day`, `+68.9%`) at 100 sites.
      - 6,000 waters (18,820 atoms): `280.1 µs/step` (`616.8 ns/day`) fixed vs `393.6 µs/step` (`439.0 ns/day`, `+113.5 µs`, `+40.5%`) 1-site full CpHMD; `430.9 µs/step` (`401.0 ns/day`, `+53.8%`) at 100 sites.
@@ -176,14 +178,11 @@ bash scripts/colab_benchmark_and_profile.sh
        - `computeConstantPHDirectAndSelfPhi`: `16.6 µs` (1 site) / `33.0 µs` (50 sites); `scatterAndUpdateTitratableParameters`: `2.0 µs` (1 site) / `8.6 µs` (50 sites).
        - **`finalizeConstantPHPostPme`: `82.5 µs` (1 site) / `91.2 µs` (50 sites)** and **`integrateAndConstrainLambda`: `17.7 µs` (1 site) / `43.6 µs` (50 sites)** — caused by `cph_df` `float2 <-> double` emulation (`11` FP64-pipe insts/op $\approx$ `235 ns/op` on 1/64-rate FP64 Colab GPUs) multiplied by serial 120-atom `BUF` reduction, `WORK_GROUP_SIZE=64` 2-wave spill at 100 sites (`+92 µs`), and serial `computeConstraintDiff` dot products.
        - Overall Opt 1+2 CUDA overhead: `+52.3%` on 3,000 waters (`225.9` vs `344.0 µs`), `+35.3%` on 6,000 waters (`272.2` vs `368.3 µs`) at 1 site.
+   - **Optimization 3 Completed & Verified Locally (`openmm` `e58abd5`, pushed to `origin/cphmd-aho2022`)**:
+     - Implemented `5.5a`–`5.5e`: native `double` `cph_df` (`CPH_USE_NATIVE_DOUBLE`), cooperative block-parallel `phi -> dvdlElec` reduction for large/buffer coords (`> 16` atoms), `df_exp`/`df_erfc` far-tail guards + precomputed `1/s^2`/`1/a^2` in unused `dwpParams` slots 2–3, `workGroupSize = min(128, maxBlock)` + cooperative `computeConstraintDiff` (`numConstraints <= 8`), and SM >= 7.0 CUDA `__ballot_sync`/`__shfl_down_sync` compaction & reduction in `computeConstantPHDirectAndSelfPhi`.
+     - **Verified**: **95/95 tests passed** (`236.15s`, `Reference`/`CPU`/`OpenCL`/`Metal`), deterministic 10-step 100-site + 120-BUF + 2-HIS & 11-constraint + pH-switch GPU cross-checks (`max_dLam10 = 4.1–6.0e-8`), and Metal 3,000-water ablation (`cph_calib_1site`: `+10.5%` $\to$ **`+7.4%`**, `cph_full_1site`: `+13.7%` $\to$ **`+12.7%`**, `cph_full_100sites`: `+33.9%` $\to$ **`+23.2%`**).
    - **Immediate Next Steps for Clean Agent**:
-     1. **Optimization 3 (`5.5a`–`5.5e` in [docs/06_CUDA_OPTIMIZATION_PLAN.md](docs/06_CUDA_OPTIMIZATION_PLAN.md))**:
-        - **5.5a**: Use native `double` `cph_df` (`CPH_USE_NATIVE_DOUBLE` when `cc.getSupportsDoublePrecision()` is true, eliminating `10/11` FP64 pack/unpack insts/op on CUDA/HIP/fp64-OpenCL; keep pure-`float2` for Metal/fp32-OpenCL).
-        - **5.5b**: Cooperatively block-reduce large/buffer coordinates (`end - start > 16`, e.g. 120 `BUF` ions) in `finalizeConstantPHPostPme` instead of 1 serial thread.
-        - **5.5c**: Add IEEE-754-exact far-tail guards to native-`double` `df_exp` (`a < -50.0 -> 0.0`) and `df_erfc` (`a > 8.0 -> 0.0`, `a < -8.0 -> 2.0`).
-        - **5.5d**: Raise GPU `workGroupSize` to `min(128, cc.getMaxThreadBlockSize())` (handles up to 127 coords in 1 wave and halves `scatterAndUpdateTitratableParameters` at 50 sites) and cooperatively parallelize `computeConstraintDiff` for `numConstraints <= 8`.
-        - **5.5e**: Replace Hillis–Steele `scan` in `computeConstantPHDirectAndSelfPhi` (`nonbondedParameters.cc`) with 1-barrier `__ballot_sync` + `__popc` under `#ifdef __CUDA_ARCH__`.
-        - Rebuild, verify **95/95 tests** (`Reference`/`CPU`/`OpenCL`/`Metal`), push to `origin`, and re-profile on Colab CUDA (projected 1-site overhead: **`~8–11%`** on 3,000 waters, **`~6.5–8.5%`** on 6,000 waters).
+     1. **Subtask 5.6 — Re-profile Optimization 3 on Colab CUDA (`--nsys`)**: Run `OMM_CPH_PLATFORMS=CUDA pixi run test` and `pixi run profile-cuda -- --platform CUDA --n-waters 3000 6000 --steps 2000 --nsys --json-out docs/cuda_profile_report_opt3.json` after pulling `origin/cphmd-aho2022` (`e58abd5`), and import `docs/cuda_profile_report_opt3.json` (projected 1-site overhead: **`~8–11%`** on 3,000 waters, **`~6.5–8.5%`** on 6,000 waters).
      2. **Import Running Colab Protein Benchmarks**: Once the user's Colab job completes, import `TYR`/`CYS`/`GLU` validation + `BBL` (`1W4H`) + `HEWL` (`2LZT`) reports into `docs/` and update `HANDOFF.md` / `docs/PROGRESS.md`.
      3. **Investigate [`NVIDIA/cuPotential`](https://github.com/NVIDIA/cuPotential) (`nv-openmm-plugin`)**: Inspect public plugin repo/headers for per-atom $\phi_i = \partial V_{\text{elec}} / \partial q_i$ exposure and device-side charge scatter hooks (decoupled `computeConstantPHDirectAndSelfPhi` already removes any dependency on `computeNonbonded`).
 6. **Workstream 6 — Optional Extensions (pH-REMD & Amber14SB Completed)**:
