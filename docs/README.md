@@ -10,11 +10,14 @@ Native core-fork implementation of **scalable constant-pH molecular dynamics ($\
 
 - **Test Suite** (`pixi run test`):
   - **Apple Silicon macOS (`Reference`, `CPU`, `OpenCL`, `Metal`)**: **95/95 tests passing** (`54` core + `20` end-to-end + `21` unit tests)
-  - **Google Colab NVIDIA GPU (`Reference`, `CPU`, `CUDA`)**: **67/67 tests passing** (`41` core + `12` end-to-end + `14` unit tests)
-- **$O(1)$ Scaling Benchmarks** (`pixi run benchmark` / `scripts/benchmark_scaling.py`):
-  - **NVIDIA CUDA** (`docs/benchmark_cuda.json`, 9,720 atoms, 2,000 steps): `926.9 ns/day` fixed-charge MD vs. `644.4 ns/day` (`1` site, `+43.8%`) to `575.6 ns/day` (`100` sites, `+61.0%`).
-  - **Apple Silicon Metal** (`docs/benchmark_metal.json`, 9,720 atoms, 1,000 steps): `154.2 ns/day` fixed-charge MD vs. `135.8 ns/day` (`1` site, `+13.6%`) to `123.2 ns/day` (`100` sites, `+25.2%`), and `+1.8%` / `+6.9%` (`1` / `10` sites) on 18,090 atoms.
-  - **Apple Silicon CPU** (`docs/benchmark_cpu.json`, 3,720 atoms, 200 steps): `59.6 ns/day` fixed-charge MD vs. `55.2 ns/day` (`1` site) to `52.3 ns/day` (`100` sites).
+  - **Google Colab NVIDIA GPU (`Reference`, `CPU`, `CUDA`)**: **all CUDA tests passing** (initial 67/67 run; latest Opt 3 CUDA verification passed full suite on Colab alongside [cuda_profile_report_opt3.json](cuda_profile_report_opt3.json))
+- **CHARMM36m Calibration & Protein Benchmark**:
+  - Multi-ns CUDA calibration ([calibration_charmm36m_report.json](calibration_charmm36m_report.json)): `ASP` `3.58` vs `3.65`, `LYS` `10.51` vs `10.40`, 3-state `HIS` `6.60` vs `6.38` (`65.7%` `HSE`), `GLU` `3.96` vs `4.25`, `CYS` `9.11` vs `8.55`, `TYR` TI RMSD `0.73 kJ/mol`.
+  - Cardiotoxin V (`1CVO`) 6-replica pH-REMD ([pka_report_cardiotoxinv.json](pka_report_cardiotoxinv.json)): **`RMSE = 0.52`**, **`MAE = 0.51`** pH units.
+- **$O(1)$ Scaling Benchmarks** (`pixi run profile-cuda` / `pixi run benchmark`):
+  - **NVIDIA CUDA Opt 3** ([cuda_profile_report_opt3.json](cuda_profile_report_opt3.json), 2,000 steps + 120 `BUF`): 3,000 waters (9,820 atoms) `764.0 ns/day` fixed vs. `657.4 ns/day` (`1` site, **`+16.2%`**) to `569.3 ns/day` (`100` sites, **`+34.2%`**) — ~3× lower overhead than baseline ([cuda_profile_report.json](cuda_profile_report.json)); 6,000 waters (18,820 atoms) `636.0 ns/day` fixed vs. `562.4 ns/day` (`1` site, **`+13.1%`**). *(Optimization 4 `openmm` `0950088` + `upstream/master` sync `fa13852` is verified locally at 95/95 tests and ready for Colab CUDA re-profiling.)*
+  - **Apple Silicon Metal** ([benchmark_metal.json](benchmark_metal.json), 9,720 atoms, 1,000 steps): `154.2 ns/day` fixed-charge MD vs. `135.8 ns/day` (`1` site, `+13.6%`) to `123.2 ns/day` (`100` sites, `+25.2%`), and `+1.8%` / `+6.9%` (`1` / `10` sites) on 18,090 atoms. *(Post-Opt-4 Metal 3k-water ablation: `cph_full_1site` `+10.7%` vs `+12.7%` Opt 3.)*
+  - **Apple Silicon CPU** ([benchmark_cpu.json](benchmark_cpu.json), 3,720 atoms, 200 steps): `59.6 ns/day` fixed-charge MD vs. `55.2 ns/day` (`1` site) to `52.3 ns/day` (`100` sites).
 - **HIP**: Implemented symmetrically in `platforms/{common,hip}` and awaits AMD GPU hardware testing.
 
 ---
@@ -25,7 +28,7 @@ Native core-fork implementation of **scalable constant-pH molecular dynamics ($\
 | :--- | :--- | :--- |
 | [../README.md](../README.md) | Users & Contributors | Project overview, support matrix, quickstart installation, minimal example, and benchmark summary. |
 | [00_USER_GUIDE.md](00_USER_GUIDE.md) | End Users | Installation (macOS Apple Silicon and Linux/CUDA), worked Python examples, feature support/limitations, and troubleshooting. |
-| [../HANDOFF.md](../HANDOFF.md) | Fresh Agents & Maintainers | Self-contained handoff brief: dual-repo layout, build/test commands, 9 critical invariants, and next workstreams. |
+| [../HANDOFF.md](../HANDOFF.md) | Fresh Agents & Maintainers | Self-contained handoff brief: dual-repo layout, build/test commands, 10 critical invariants, and next workstreams. |
 | [PROGRESS.md](PROGRESS.md) | Developers & Orchestrators | Milestone tracker (Steps 1–8), commit SHAs, verified test counts, and measured $O(1)$ scaling tables. |
 | [ARCHITECTURE.md](ARCHITECTURE.md) | C++ Core Developers | Public C++ API (`ConstantPHForce.h`), mathematical summary, and added/modified OpenMM core files. |
 | [01_THEORY_AND_GROMACS_EQUATIONS.md](01_THEORY_AND_GROMACS_EQUATIONS.md) | Physicists & Core Devs | Complete mathematical derivation, PME potential $\phi_i$ decomposition, `initLambdaDwp` solver, multisite polynomials, constraints, and GROMACS audit fixes. |
@@ -33,4 +36,4 @@ Native core-fork implementation of **scalable constant-pH molecular dynamics ($\
 | [03_IMPLEMENTATION_ROADMAP.md](03_IMPLEMENTATION_ROADMAP.md) | Maintainers & Agents | Completed Step 1–8 engineering breakdown, CMake/Ninja build & pytest gates, commit SHAs, and next workstreams. |
 | [04_PYTHON_WORKFLOW_GUIDE.md](04_PYTHON_WORKFLOW_GUIDE.md) | Computational Chemists | Practical `omm_cph` guide: `ConstantPHBuilder`, `BufferSpec` LJ constants, 1D/multisite TI + IBR calibration, `ConstantPHSimulation`, and $\text{p}K_a$ analysis. |
 | [05_GPU_AND_COLAB_TESTING.md](05_GPU_AND_COLAB_TESTING.md) | Platform & CI Engineers | macOS testing (`Reference`/`CPU`/`OpenCL`/`Metal`), fork workflow, Colab CUDA verification (`scripts/colab_cuda_verify.sh`), and `scripts/benchmark_scaling.py` results. |
-| [06_CUDA_OPTIMIZATION_PLAN.md](06_CUDA_OPTIMIZATION_PLAN.md) | GPU Performance Engineers & Agents | Workstream 5 tracker: baseline CUDA `nsys`/ablation diagnosis (`docs/cuda_profile_report.json`), completed Optimization 1 (`d736ff7`), and exact specs for Optimization 2 kernel fusion + `NVIDIA/cuPotential`. |
+| [06_CUDA_OPTIMIZATION_PLAN.md](06_CUDA_OPTIMIZATION_PLAN.md) | GPU Performance Engineers & Agents | Workstream 5 tracker: `nsys`/ablation reports (`cuda_profile_report*.json`), completed Optimizations 1–4 (`d736ff7`, `ae13b7a`, `e58abd5`, `0950088`), `upstream/master` sync (`fa13852`), Subtask 5.8 Colab re-profile, and `NVIDIA/cuPotential` study. |

@@ -59,7 +59,7 @@ Public `Force` subclass storing:
 
 ### 2.3 Serialization & SWIG Python Units
 - `serialization/include/openmm/serialization/ConstantPHForceProxy.h` & `serialization/src/ConstantPHForceProxy.cpp`, registered in `SerializationProxyRegistration.cpp`: full XML roundtrip for all global settings, group types, state parameters, sites, and scaled 1-4 exceptions.
-- `wrappers/python/src/swig_doxygen/swigInputBuilder.py` (line 675): fixed `NO_OUTPUT_ARGS` lookup to check the 3-tuple `(shortClassName, methName, pName)`. *(Note: if `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` is enabled in the future, `'static std::vector<double> OpenMM::ConstantPHForce::computeDwpParameters'` must be added to `skipMethods` in `wrappers/generateWrappers.py`.)*
+- `wrappers/python/src/swig_doxygen/swigInputBuilder.py` (line 675): fixed `NO_OUTPUT_ARGS` lookup to check the 3-tuple `(shortClassName, methName, pName)`. `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` is supported (`49d5f01`): `'static std::vector<double> OpenMM::ConstantPHForce::computeDwpParameters'` is registered in `skipMethods` in `wrappers/generateWrappers.py`.
 - `wrappers/python/src/swig_doxygen/swigInputConfig.py`:
   - Hides `CalcConstantPHForceKernel` from Python SWIG exposure.
   - Marks `context`-accepting methods (`getLambdas`, `setLambdas`, `getLambdaVelocities`, `setLambdaVelocities`, `getDvdl`, `getDvdlComponents`, `getLambdaPotentialEnergies`, `getElectrostaticPotentials`, `updateParametersInContext`).
@@ -101,22 +101,25 @@ A single implementation in `platforms/common/` covers **CUDA**, **OpenCL**, **HI
 
 1. **Shared `ComputeContext` state**:
    - `ComputeContext` (`platforms/common/include/openmm/common/ComputeContext.h`) holds shared ConstantPH state (`hasConstantPH`, `electrostaticPotential` / `phiBuffer` in 64-bit fixed-point `mm_ulong`, `isTitratableAtom` / `isTitratable`, `updateNonbondedFromGpuTitratableChargesCallback`, `finalizeNonbondedPhiCallback`, `finalizeConstantPHPostPmeCallback`) so `CommonCalcNonbondedForceKernel` and `CommonCalcConstantPHForceKernel` share device memory directly.
-   - `CommonCalcNonbondedForceKernel::commonInitialize` (`CommonCalcNonbondedForce.cpp:516`) disables `useCpuPme` whenever `hasConstantPH` is true so PME reciprocal $\phi_i$ gather always stays on-device in `pme.cc`.
-2. **Direct-space Coulomb + $\phi_i$ (`coulombLennardJones.cc` + `nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}`)**:
-   - Guarded by `#ifdef COMPUTE_ELECTROSTATIC_POTENTIAL`: inside the fused LJ+Coulomb tile loop, accumulate $\phi_i \mathrel{+}= f_{\text{el}} q_j \frac{\operatorname{erfc}(\alpha r)}{r}$ (or RF / NoCutoff) into thread-local registers (`localPhi`) and flush atomically into `phiBuffer` once per tile.
+   - `CommonCalcNonbondedForceKernel::commonInitialize` disables `useCpuPme` whenever `hasConstantPH` is true so PME reciprocal $\phi_i$ gather always stays on-device in `pme.cc`; `execute()` also guards `if (useCpuPme && pmeio != NULL)` (following `upstream/master` `#5617` merged in `fa13852`).
+2. **Decoupled Direct-Space, Scaled 1-4, Self & Plasma $\phi_i$ (`nonbondedParameters.cc`)**:
+   - Upstream `computeNonbonded` (`coulombLennardJones.cc`, `*NonbondedUtilities.cpp`, and `nonbonded.{cu,cl,nonbonded_cpu.cl,hip,metal}`) is **unmodified** (`0.0 µs` overhead on the main nonbonded kernel).
+   - Instead, standalone `computeConstantPHDirectAndSelfPhi` computes titratable-only direct-space pairs (culling 32-atom blocks via `NonbondedUtilities::getBlockCenters()` / `getBlockBoundingBoxes()` when `CPH_USE_BLOCK_BOUNDS` is enabled, plus per-titratable-atom CSR exclusions with O(1) block-range skip and CSR scaled 1-4 tables updated on atom reorder by `ConstantPHReorderListener`), fusing self and neutralizing plasma contributions into one `ATOMIC_ADD(&phiBuffer[atom1], ...)`.
+   - On `CUDA` (`CPH_USE_CUDA_WARP_PHI`, Opt 4 `0950088`), the kernel assigns 1 warp (32 lanes) per titratable atom with **zero shared memory** and **zero `SYNC_THREADS`**, adaptive block size (`32`/`64`/`128`/`256`), `__ballot_sync`/`__ffs` block culling, inner-loop `real phiAcc` accumulation, and `ONE_4PI_EPS0` factored out until lane `0`. On `OpenCL`, `Metal`, and `HIP`, it uses a portable 64-thread workgroup with `LOCAL real tempPhi` and factored `ONE_4PI_EPS0`.
 3. **PME Reciprocal B-spline Gather (`pme.cc`)**:
    - `gridInterpolateForce` computes `yzValue` ($= \sum_{i_y, i_z} \theta_y \theta_z \Phi_{\text{grid}}$) alongside `yzDerivY`, `yzDerivZ`.
    - When `COMPUTE_ELECTROSTATIC_POTENTIAL` is active (and `!USE_LJPME`), `gridInterpolateForce` skips the `q == 0` guard when `isTitratable[atom] != 0` and reuses `dx * yzValue` from the same `pmeGrid` loads to accumulate $\phi_i^{\text{rec}} = f_{\text{el}} \sum_{i_x} \theta_x\, \text{yzValue}$.
    - **Metal `rewriteKernelArgs` constraint**: `gridInterpolateForce`'s parameter list (`pme.cc:263-267`) uses nested `#ifdef COMPUTE_ELECTROSTATIC_POTENTIAL` / `#ifndef USE_LJPME` rather than `#if defined(...)` because `MetalContext::rewriteKernelArgs` (`MetalContext.cpp:344-345`) matches `KERNEL void[\s\S]*?\(([\s\S]*?)\)` and truncates at `)`.
-4. **PME Exclusions & Scaled 1-4 (`pmeExclusions.cc`, `nonbondedParameters.cc`, `ewald.cc`)**:
-   - Accumulate $-f_{\text{el}} q_j \frac{\operatorname{erf}(\alpha r)}{r}$ for exclusions, $+f_{\text{el}} \frac{s_{14} q_j}{r}$ for scaled 1-4 pairs, plus self and neutralizing plasma contributions for titratable atoms.
-5. **Zero-PCIe-sync GPU $\lambda$-dynamics (`CommonCalcConstantPHForceKernel` + `platforms/common/src/kernels/constantPH.cc`)**:
-   - **Portable double-float math (`cph_df`)**: `constantPH.cc` uses native `double` only when `USE_DOUBLE_PRECISION` is defined and portable double-float (`float2` `cph_df`) otherwise—with **zero raw `double`**—because Apple Silicon Metal does not support `double` in shaders.
-   - During production MD (`postStepUpdate`), GPU kernels:
-     1. Reduce $\phi_i \cdot \Delta q_i$ over titratable/buffer atoms (handling OpenMM's spatial atom reordering via `atomIndexDevice`).
-     2. Evaluate $V^{\text{MM}}$ (using Euler's homogeneous ray integral for multisite residues), $V^{\text{pH}}$, $V^{\text{dwp}}$ and their derivatives.
-     3. Step $\lambda, v_\lambda$, apply collective Bussi thermostat + precomputed Gram-inverse constraint projection, and check bounds.
-     4. Scatter updated charges $q_a(\boldsymbol{\lambda})$ and updated $s_{14} q_i q_j$ directly on-device into `NonbondedForce` buffers — **zero host–device transfer per MD step!**
+4. **PME Exclusions, Ewald Reciprocal, & Fused Nonbonded Parameter Scatter (`pmeExclusions.cc`, `ewald.cc`, `nonbondedParameters.cc`)**:
+   - `pmeExclusions.cc` subtracts $-f_{\text{el}} q_j \frac{\operatorname{erf}(\alpha r)}{r}$ for excluded pairs on titratable atoms, and `ewald.cc` gathers Ewald reciprocal $\phi_i$ when `Ewald` is selected.
+   - `nonbondedParameters.cc` hosts `computeConstantPHDirectAndSelfPhi`, fused single-block `scatterAndUpdateTitratableParameters` (charge scatter + total-charge sum via 1-barrier CUDA warp-shuffle + dynamic 1-4 exception and exclusion updates), and `addConstantPHEwaldEnergy`.
+5. **Fused Zero-PCIe-Sync GPU $\lambda$-Dynamics (`CommonCalcConstantPHForceKernel` + `platforms/common/src/kernels/constantPH.cc`)**:
+   - **Dual-mode `cph_df` precision**: `constantPH.cc` uses native `typedef double cph_df` when `USE_DOUBLE_PRECISION` or `CPH_USE_NATIVE_DOUBLE` (`cc.getSupportsDoublePrecision()` — `CUDA`, `HIP`, and `cl_khr_fp64`-capable `OpenCL`, immune to CUDA `--use_fast_math` and eliminating the 11-inst/op `float2 <-> double` emulation bottleneck), and portable pure-`float2` Dekker/Knuth arithmetic (**zero raw `double`**) otherwise for Apple Silicon `Metal` and fp32-only `OpenCL`.
+   - **4 fused GPU kernel launches/step** (down from 15):
+     1. `computeConstantPHDirectAndSelfPhi` (`nonbondedParameters.cc`): direct-space + scaled 1-4 + self + plasma $\phi_i$.
+     2. `finalizeConstantPHPostPme` (`constantPH.cc`): cooperative block-parallel `phi -> dvdlElec` reduction for large/buffer coordinates (`> 16` atoms), 1D/multisite $V^{\text{MM}}$ (precomputed `poly1DEnergyCoeffsDev` zero-division Horner evaluation for 1D; Euler's homogeneous ray integral for multisite), $V^{\text{pH}}$, $V^{\text{dwp}}$ (far-tail `df_exp`/`df_erfc` guards + precomputed `1/s^2`/`1/a^2`), and combined 1-barrier CUDA warp-shuffle energy reduction.
+     3. `integrateAndConstrainLambda` (`constantPH.cc`): zero-division leap-frog (`invLambdaMass`, `coordInvBufferMultDev`), collective Bussi thermostat, cooperative `computeConstraintDiff` (`numConstraints <= 8`) with Gram-inverse projection, bounds check, and titratable charge calculation (`workGroupSize = min(128, maxBlock)`, 1-barrier CUDA warp-shuffle `df_reduce_block` with explicit `localId` for Metal compatibility).
+     4. `scatterAndUpdateTitratableParameters` (`nonbondedParameters.cc`): single-block GPU scatter of updated $q_a(\boldsymbol{\lambda})$, `totalChargeBuffer[0]`, scaled 1-4 `chargeProd`, and titratable exclusions — **zero host–device transfer per MD step!**
 
 ---
 

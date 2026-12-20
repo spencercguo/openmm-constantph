@@ -3,7 +3,7 @@
 ## 1. Overview & Design Goals
 Implement Aho et al.'s (JCTC 2022) scalable $\lambda$-dynamics constant-pH MD natively inside **OpenMM 8.7.0** with:
 1. **Exact mathematical fidelity** to `reference/gromacs-constantph` (`constant_ph.cpp`, `nbnxm`, `pme`, `pairs.cpp`), while fixing the GROMACS CUDA $q_i = 0$ PME gather bug and including OpenMM's exact neutralizing plasma derivative so analytical $\partial V/\partial \lambda$ matches numerical finite differences to machine precision.
-2. **$O(1)$ scaling in titratable site count**: single fused LJ + direct-space Coulomb + $\phi_i$ pass, single PME B-spline gather pass reusing grid loads, zero per-step host-device sync on GPU.
+2. **$O(1)$ scaling in titratable site count**: on GPU, direct-space $\phi_i$ runs in a decoupled titratable-only kernel (`computeConstantPHDirectAndSelfPhi`, leaving upstream `computeNonbonded` unmodified with `0.0 µs` overhead) while PME B-spline gather reuses grid loads in `pme.cc`; $\lambda$-dynamics executes in 4 fused ConstantPH GPU kernel launches/step with zero per-step host–device sync.
 3. **Zero overhead for standard OpenMM simulations**: all $\phi_i$ accumulation is compile-time/template guarded when no `ConstantPHForce` is present in the `System`.
 4. **Compatibility with all standard OpenMM integrators and barostats**: works natively with `LangevinMiddleIntegrator`, `VerletIntegrator`, `LangevinIntegrator`, `NoseHooverIntegrator`, `BrownianIntegrator`, `CustomIntegrator`, `MonteCarloBarostat`, and `LocalEnergyMinimizer`.
 5. **Cross-platform support**: `Reference`, `CPU` (with `cpupme`), and `Common` GPU (`OpenCL`, `Metal`, `CUDA`, `HIP`).
@@ -184,20 +184,21 @@ Called in `ContextImpl::postStepUpdate()` after each MD step:
   - `openmmapi/include/OpenMM.h` (include `ConstantPHForce.h`)
   - `openmmapi/include/openmm/internal/ForceImpl.h` (`virtual void postStepUpdate(ContextImpl&) {}`)
   - `openmmapi/include/openmm/internal/ContextImpl.h` & `openmmapi/src/ContextImpl.cpp` (`postStepUpdate()`)
-  - `openmmapi/src/{Verlet,Langevin,LangevinMiddle,Brownian,NoseHoover,Custom,MTS}Integrator.cpp` (call `context->postStepUpdate()` after step kernel)
+  - `openmmapi/src/{Brownian,Custom,LangevinMiddle,NoseHoover,Verlet}Integrator.cpp` (call `context->postStepUpdate()` after step kernel; `LangevinIntegrator` and `MTSIntegrator` inherit `CustomIntegrator`)
   - `olla/include/openmm/kernels.h` (`CalcConstantPHForceKernel` + `CalcNonbondedForceKernel` optional charge/potential hooks)
   - `serialization/src/SerializationProxyRegistration.cpp`
-  - `wrappers/python/src/swig_doxygen/swigInputConfig.py` (units, output args, skip kernel)
+  - `wrappers/generateWrappers.py` (skip `ConstantPHForce::computeDwpParameters` in C/Fortran wrappers)
+  - `wrappers/python/src/swig_doxygen/{swigInputBuilder.py, swigInputConfig.py}` (3-tuple `NO_OUTPUT_ARGS` fix, units, output args, skip kernel)
 - **Reference Platform**:
   - `platforms/reference/include/ReferencePlatform.h` (shared `ConstantPHContextData` on `PlatformData`)
   - `platforms/reference/include/ReferenceKernels.h`, `platforms/reference/src/ReferenceKernels.cpp`, `ReferenceKernelFactory.cpp`, `ReferencePlatform.cpp`
   - `platforms/reference/include/ReferenceLJCoulombIxn.h`, `ReferenceLJCoulombIxn.cpp`, `ReferencePME.h`, `ReferencePME.cpp`
 - **CPU Platform**:
-  - `platforms/cpu/include/CpuPlatform.h`, `CpuKernels.h`, `CpuNonbondedForce.h`, `CpuNonbondedForceFvec.h`
-  - `platforms/cpu/src/CpuPlatform.cpp`, `CpuKernelFactory.cpp`, `CpuKernels.cpp`, `CpuNonbondedForce.cpp`
+  - `platforms/cpu/include/{CpuKernels.h, CpuNonbondedForce.h, CpuNonbondedForceFvec.h}`
+  - `platforms/cpu/src/{CpuKernelFactory.cpp, CpuKernels.cpp, CpuNonbondedForce.cpp}`
+  - `plugins/cpupme/src/CpuPmeKernels.cpp`
 - **Common GPU Platform (CUDA + OpenCL + HIP + Metal)**:
-  - `platforms/common/include/openmm/common/ComputeContext.h`, `CommonCalcNonbondedForce.h`
-  - `platforms/common/src/ComputeContext.cpp`, `CommonCalcNonbondedForce.cpp`
-  - `platforms/common/src/kernels/{coulombLennardJones.cc, pme.cc, pmeExclusions.cc, nonbondedParameters.cc}`
-  - `platforms/{cuda,opencl,hip,metal}/src/{*Platform.cpp, *KernelFactory.cpp, *NonbondedUtilities.cpp}`
-  - `platforms/{cuda,opencl,hip,metal}/src/kernels/nonbonded.{cu,cl,hip,metal}` (+ `nonbonded_cpu.cl`)
+  - `platforms/common/include/openmm/common/{ComputeContext.h, CommonCalcNonbondedForce.h}`
+  - `platforms/common/src/{ComputeContext.cpp, CommonCalcNonbondedForce.cpp}`
+  - `platforms/common/src/kernels/{ewald.cc, nonbondedParameters.cc, pme.cc, pmeExclusions.cc}` *(upstream `computeNonbonded` files — `coulombLennardJones.cc`, `*NonbondedUtilities.cpp`, and `nonbonded.*` — are unmodified)*
+  - `platforms/{cuda,hip,metal,opencl}/src/{*Platform.cpp, *KernelFactory.cpp, *Kernels.cpp}`

@@ -2,7 +2,7 @@
 
 `omm_cph` implements continuous extended-Lagrangian constant-pH molecular dynamics ($\lambda$-dynamics) from Aho et al. (*J. Chem. Theory Comput.* 2022), Buslaev et al. (*J. Chem. Theory Comput.* 2022), and Jansen et al. (*J. Chem. Inf. Model.* 2024) inside an experimental OpenMM 8.7.0 fork (`spencercguo/openmm`, branch `cphmd-aho2022`), paired with a Python workflow package (`omm_cph`).
 
-By accumulating per-particle electrostatic potentials $\phi_i = \partial V_{\text{elec}} / \partial q_i$ directly inside OpenMM's existing nonbonded and PME kernels, the implementation achieves $O(1)$ scaling in the number of titratable sites and adds zero runtime overhead to standard fixed-charge simulations that do not contain a `ConstantPHForce`.
+By computing titratable-only direct-space electrostatic potentials $\phi_i = \partial V_{\text{elec}} / \partial q_i$ in a decoupled GPU kernel (`computeConstantPHDirectAndSelfPhi`, leaving OpenMM's main `computeNonbonded` kernel completely unmodified with `0.0 µs` overhead), reusing PME B-spline grid loads in `pme.cc`, and fusing $\lambda$-dynamics into 4 GPU kernel launches/step with zero per-step host–device syncs, the implementation achieves $O(1)$ scaling in the number of titratable sites and adds zero runtime overhead to standard fixed-charge simulations that do not contain a `ConstantPHForce`.
 
 ## What is supported and what is not
 
@@ -10,11 +10,11 @@ The following table summarizes verified capabilities, hardware status, and curre
 
 | Area | Supported and verified | Not yet supported or limitations |
 | :--- | :--- | :--- |
-| **Platforms** | `Reference`, `CPU` (including `cpupme`), `OpenCL`, Apple Silicon `Metal` (84/84 tests passing), and NVIDIA `CUDA` (67/67 tests passing on `Reference`/`CPU`/`CUDA` on Google Colab) | `HIP` is implemented symmetrically in `platforms/{common,hip}` but not yet tested on AMD hardware |
+| **Platforms** | `Reference`, `CPU` (including `cpupme`), `OpenCL`, Apple Silicon `Metal` (**95/95 tests passing**), and NVIDIA `CUDA` (**all CUDA tests passing** on Google Colab; [docs/cuda_profile_report_opt3.json](docs/cuda_profile_report_opt3.json)) | `HIP` is implemented symmetrically in `platforms/{common,hip}` but not yet tested on AMD hardware |
 | **Electrostatics** | `PME`, `CutoffPeriodic` (Reaction Field), `CutoffNonPeriodic`, `NoCutoff`, dynamic 1–4 scaled exceptions (including zero-charge and zero-LJ dummy hydrogens), and neutralizing plasma derivative | `useCpuPme` is automatically disabled on GPU platforms when `ConstantPHForce` is active so PME potential gather stays on the device |
 | **Constant-pH dynamics** | Single-site 2-state residues, multisite constrained residues ($\sum_k \lambda_k = 1$, such as 3-state `HIS`), collective charge-neutralizing `BUF` buffer particles, `calibrationMode` for fixed-$\lambda$ TI, live pH switching via `updateParametersInContext`, exact Metropolis pH-REMD (`PHReplicaExchange`), and XML serialization | Lennard-Jones and bonded parameters are not $\lambda$-interpolated (matching Aho et al. 2022) |
 | **Integrators and barostats** | `LangevinMiddleIntegrator`, `VerletIntegrator`, `LangevinIntegrator`, `BrownianIntegrator`, `NoseHooverIntegrator`, `CustomIntegrator`, `MTSIntegrator`, and `MonteCarloBarostat` | `OPENMM_BUILD_C_AND_FORTRAN_WRAPPERS=ON` is supported (`ConstantPHForce::computeDwpParameters` is skipped in C/Fortran wrappers); disabled by default in `scripts/build_openmm.sh` for faster builds |
-| **Built-in residue parameters** | Bundled OpenMM CHARMM36m + TIP3P calibrated library (`calibrated_charmm36m_library()` for `BUF`, `ASP`, `GLU`, 3-state `HIS`, `LYS`, `TYR`, `CYS`), plus uncalibrated CHARMM36m (`default_charmm36m_library()`) and Amber ff14SB (`default_amber14sb_library()`, `coulomb14_scale = 1/1.2`) templates | Bundled CHARMM36m parameters were calibrated on Metal GPU (validation: `CYS` `-0.08`, 3-state `HIS` `-0.09` with `71.6%` `HSE`, `TYR` `-0.12`, `LYS` `-0.16`, `ASP` `-0.20`, `GLU` `-0.40` pH units); run `scripts/colab_calibrate_charmm36m.sh` on CUDA for multi-ns $\pm 0.1$ pH unit polishing; Amber ff14SB ships with `[0.0]` placeholder coefficients |
+| **Built-in residue parameters** | Bundled multi-ns CUDA-calibrated OpenMM CHARMM36m + TIP3P library (`calibrated_charmm36m_library()` for `BUF`, `ASP`, `GLU`, 3-state `HIS`, `LYS`, `TYR`, `CYS`; validation: `ASP` `3.58` vs `3.65`, `LYS` `10.51` vs `10.40`, 3-state `HIS` `6.60` vs `6.38` with `65.7%` `HSE`, `GLU` `3.96` vs `4.25`, `CYS` `9.11` vs `8.55`, `TYR` TI RMSD `0.73 kJ/mol`; Cardiotoxin V `1CVO` pH-REMD `RMSE = 0.52`, `MAE = 0.51` pH units in [docs/pka_report_cardiotoxinv.json](docs/pka_report_cardiotoxinv.json)), plus uncalibrated CHARMM36m (`default_charmm36m_library()`) and Amber ff14SB (`default_amber14sb_library()`, `coulomb14_scale = 1/1.2`) templates | `TYR` awaits `--validate-only --resume`; Amber ff14SB ships with `[0.0]` placeholder coefficients |
 | **Release status** | Experimental research fork (`spencercguo/openmm`, branch `cphmd-aho2022`) | Not an official upstream OpenMM release |
 
 ## Quickstart installation
@@ -130,9 +130,12 @@ print(f"Deprotonated fraction: {result.deprot_fraction:.3f} +/- {result.deprot_s
 
 | Platform | System size | Fixed-charge MD (ns/day) | 1 site (ns/day / overhead) | 10 sites (ns/day / overhead) | 50 sites (ns/day / overhead) | 100 sites (ns/day / overhead) | Benchmark data |
 | :--- | :--- | ---: | ---: | ---: | ---: | ---: | :--- |
-| `CUDA` (Google Colab NVIDIA GPU) | 3,000 waters, 9,720 atoms, 2,000 steps | 926.9 | 644.4 (+43.8%) | 637.0 (+45.5%) | 619.6 (+49.6%) | 575.6 (+61.0%) | [docs/benchmark_cuda.json](docs/benchmark_cuda.json) |
+| `CUDA` Opt 3 (Google Colab NVIDIA GPU) | 3,000 waters + 120 `BUF`, 9,820 atoms, 2,000 steps | 764.0 | 657.4 (+16.2%) | 653.3 (+17.0%) | 632.1 (+20.9%) | 569.3 (+34.2%) | [docs/cuda_profile_report_opt3.json](docs/cuda_profile_report_opt3.json) |
+| `CUDA` Opt 3 (Google Colab NVIDIA GPU) | 6,000 waters + 120 `BUF`, 18,820 atoms, 2,000 steps | 636.0 | 562.4 (+13.1%) | 553.9 (+14.8%) | 526.4 (+20.8%) | 487.6 (+30.4%) | [docs/cuda_profile_report_opt3.json](docs/cuda_profile_report_opt3.json) |
 | `Metal` (Apple Silicon) | 3,000 waters, 9,720 atoms, 1,000 steps | 154.2 | 135.8 (+13.6%) | 136.2 (+13.2%) | 123.5 (+24.9%) | 123.2 (+25.2%) | [docs/benchmark_metal.json](docs/benchmark_metal.json) |
 | `CPU` (Apple Silicon) | 1,000 waters, 3,720 atoms, 200 steps | 59.6 | 55.2 (+8.1%) | 56.6 (+5.4%) | 55.0 (+8.5%) | 52.3 (+14.1%) | [docs/benchmark_cpu.json](docs/benchmark_cpu.json) |
+
+*(Note: Optimization 4 — `openmm` `0950088`, synced with `upstream/master` `efdc5bd` at `fa13852` — passed **95/95** local tests and improved Metal 3k-water `cph_full_1site` from `+12.7%` to **`+10.7%`**, and is pushed for Colab CUDA re-profiling in [docs/06_CUDA_OPTIMIZATION_PLAN.md](docs/06_CUDA_OPTIMIZATION_PLAN.md). Pre-optimization CUDA scaling is archived in [docs/benchmark_cuda.json](docs/benchmark_cuda.json).)*
 
 ## Documentation map
 
@@ -149,3 +152,4 @@ Use the following documents depending on whether you are running simulations, ca
 | [docs/03_IMPLEMENTATION_ROADMAP.md](docs/03_IMPLEMENTATION_ROADMAP.md) | Maintainers | Step-by-step build commands, pytest gates, and implementation phases |
 | [docs/04_PYTHON_WORKFLOW_GUIDE.md](docs/04_PYTHON_WORKFLOW_GUIDE.md) | Computational chemists | Detailed `omm_cph` workflow design notes |
 | [docs/05_GPU_AND_COLAB_TESTING.md](docs/05_GPU_AND_COLAB_TESTING.md) | Platform and CI engineers | Local macOS platform testing, fork remote hygiene, and Colab/GCP `CUDA` benchmarking |
+| [docs/06_CUDA_OPTIMIZATION_PLAN.md](docs/06_CUDA_OPTIMIZATION_PLAN.md) | GPU performance engineers | `CUDA` ablation/`nsys` profiling, Optimizations 1–4 (`d736ff7`–`0950088`), `upstream/master` sync (`fa13852`), and `NVIDIA/cuPotential` roadmap |
