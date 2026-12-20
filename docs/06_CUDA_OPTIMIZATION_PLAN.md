@@ -13,8 +13,8 @@
 | **5.3** | **Optimization 2**: Fuse `CommonCalcConstantPHForce` kernels (`10` $\to$ `2` launches/step) | `[x]` | `openmm` `ae13b7a` | `CommonCalcConstantPHForce.{h,cpp}`, `constantPH.cc` | Verified **95/95 tests** (`243.78s`); `15` $\to$ `4` CPH launches/step; `scatterAndUpdateTitratableParameters` = `2.0 µs` (1 site) |
 | **5.4** | Push `5.2` + `5.3` to `origin` & re-profile on Colab CUDA (`--nsys`) | `[x]` | Outer `3bc4ea5`+ | `docs/cuda_profile_report_opt12.json`, `docs/06_CUDA_OPTIMIZATION_PLAN.md`, `HANDOFF.md` | **Untruncated `nsys` uncovered true bottleneck**: `finalizeConstantPHPostPme` (`82.5–91.2 µs`) & `integrateAndConstrainLambda` (`17.7–43.6 µs`) from `11×` FP64 `cph_df` pack/unpack + serial BUF/constraint loops |
 | **5.5** | **Optimization 3**: Native `double` `cph_df` (`CPH_USE_NATIVE_DOUBLE`), parallel BUF/constraint reductions, `exp`/`erfc` tail guards, `workGroupSize=128`, CUDA warp-ballot scan | `[x]` | `openmm` `e58abd5` | `CommonCalcConstantPHForce.{h,cpp}`, `constantPH.cc`, `CommonCalcNonbondedForce.{h,cpp}`, `nonbondedParameters.cc` | Verified **all CUDA tests** + **95/95 local**; CUDA `+52.3%` $\to$ **`+16.2%`** (3k waters), `+35.3%` $\to$ **`+13.1%`** (6k waters) |
-| **5.6** | Re-profile Optimization 3 on Colab CUDA (`--nsys`) & diagnose remaining bottlenecks | `[x]` | Outer *(this commit)* | `docs/cuda_profile_report_opt3.json`, `docs/06_CUDA_OPTIMIZATION_PLAN.md`, `HANDOFF.md`, `docs/PROGRESS.md` | Overhead cut **~3× vs baseline** (`-69%` delta): `finalize` `6.8×` faster (`12.1 µs`), `integrate` `3.0–5.9×` faster (`6.0–7.4 µs`), `computeNonbonded` `0.0 µs` delta |
-| **5.7** | **Optimization 4**: Warp-per-atom zero-barrier `computeConstantPHDirectAndSelfPhi` (`CPH_USE_CUDA_WARP_PHI`, adaptive 32/64/128/256 block size, `real phiAcc`), zero-division `poly1DEnergyCoeffs` + `invLambdaMass` + `coordInvBufferMult`, and 1-barrier CUDA warp-shuffle reductions (`df_reduce_block`) | `[ ]` | — | `CommonCalcConstantPHForce.{h,cpp}`, `constantPH.cc`, `CommonCalcNonbondedForce.{h,cpp}`, `nonbondedParameters.cc` | Projected: 3k waters `+16.2%` $\to$ **`~7.5–9.5%`** (1 site) / `+34.2%` $\to$ **`~16–19%`** (100 sites); 6k waters `+13.1%` $\to$ **`~6.2–7.7%`** (1 site) |
+| **5.6** | Re-profile Optimization 3 on Colab CUDA (`--nsys`) & diagnose remaining bottlenecks | `[x]` | Outer `4f5e356` | `docs/cuda_profile_report_opt3.json`, `docs/06_CUDA_OPTIMIZATION_PLAN.md`, `HANDOFF.md`, `docs/PROGRESS.md` | Overhead cut **~3× vs baseline** (`-69%` delta): `finalize` `6.8×` faster (`12.1 µs`), `integrate` `3.0–5.9×` faster (`6.0–7.4 µs`), `computeNonbonded` `0.0 µs` delta |
+| **5.7** | **Optimization 4**: Warp-per-atom zero-barrier `computeConstantPHDirectAndSelfPhi` (`CPH_USE_CUDA_WARP_PHI`, adaptive 32/64/128/256 block size, `real phiAcc`), zero-division `poly1DEnergyCoeffs` + `invLambdaMass` + `coordInvBufferMult`, and 1-barrier CUDA warp-shuffle reductions (`df_reduce_block`) | `[x]` | `openmm` `0950088` (+ `upstream/master` `efdc5bd` merge `fa13852`) | `CommonCalcConstantPHForce.{h,cpp}`, `constantPH.cc`, `CommonCalcNonbondedForce.{h,cpp}`, `nonbondedParameters.cc` | Verified **95/95 tests** (`236.24s` Opt 4, `237.25s` post-merge), cross-checks (`dE0_lam <= 1.36e-12`, `max_dLam10 <= 1.12e-8`), Metal 3k `cph_full_1site` `+12.7%` $\to$ **`+10.7%`** |
 | **5.8** | Re-profile Optimization 4 on Colab CUDA (`--nsys`) + import Colab protein benchmarks (`TYR`/`CYS`/`GLU`, `BBL`, `HEWL`) | `[ ]` | — | `docs/cuda_profile_report_opt4.json`, `HANDOFF.md`, `docs/PROGRESS.md` | Confirm single-digit CUDA overhead & zero protein accuracy drift |
 | **5.9** | `NVIDIA/cuPotential` (`nv-openmm-plugin`) integration study | `[ ]` | — | `nv-openmm-plugin` + `CommonCalcConstantPHForce` | Stack 2–3× fixed-charge speedup if $\phi_i$ & device charge scatter are supported |
 
@@ -215,49 +215,33 @@ Measured on Google Colab NVIDIA GPU (`dt = 0.002 ps`, `cutoff = 1.2 nm`, `200` w
 
 ---
 
+### 5.7 Optimization 4 — Zero-Division Polynomials/Mass, 1-Barrier Warp-Shuffle Reductions, & Warp-Per-Atom Direct $\phi_i$ (`openmm` `0950088`, synced with `upstream/master` `efdc5bd` at `fa13852`)
+
+- **Implemented (`5.7a`–`5.7d`)** in [CommonCalcConstantPHForce.{h,cpp}](file:///Users/Spencer/Documents/scratch/omm_cph/openmm/platforms/common/src/CommonCalcConstantPHForce.cpp), [constantPH.cc](file:///Users/Spencer/Documents/scratch/omm_cph/openmm/platforms/common/src/kernels/constantPH.cc), [CommonCalcNonbondedForce.{h,cpp}](file:///Users/Spencer/Documents/scratch/omm_cph/openmm/platforms/common/src/CommonCalcNonbondedForce.cpp), and [nonbondedParameters.cc](file:///Users/Spencer/Documents/scratch/omm_cph/openmm/platforms/common/src/kernels/nonbondedParameters.cc):
+  - **5.7a**: Added `poly1DEnergyCoeffsDev` (arg `42` on `finalizePostPmeKernel`) and `coordInvBufferMultDev` (arg `33` on `postStepKernel`) plus scalar `invLambdaMass = 1.0 / lambdaMass` (arg `32` on `postStepKernel`), updated `rebuildParameterBuffers(false)` to rebind args `42` and `33` on resize, replaced 1D polynomial energy division loop with fused zero-division Horner evaluation, and removed `1.0 / lambdaMass` and `1.0 / mDf` divisions from `integrateAndConstrainLambda`.
+  - **5.7b**: Added `df_reduce_block(cph_df val, LOCAL_ARG cph_df* temp, int localId)` in `constantPH.cc` (1-barrier SM >= 7.0 CUDA `__shfl_down_sync` reduction with explicit `localId` for Metal compatibility and portable halving-tree fallback). Used it for Phase 0 `BUF`, Bussi `tempEkin`, and `computeConstraintDiff` (`numConstraints <= 8`), plus a combined 1-barrier warp-shuffle reduction for `sMM`/`sPH`/`sDwp` at the end of `finalizeConstantPHPostPme` and a 1-barrier warp-shuffle `sumQ` reduction in `scatterAndUpdateTitratableParameters`.
+  - **5.7c**: Added `useCudaWarpDirectPhi` / `CPH_USE_CUDA_WARP_PHI` in `CommonCalcNonbondedForce.{h,cpp}` and a zero-shared-memory, zero-`SYNC_THREADS` warp-per-atom branch in `computeConstantPHDirectAndSelfPhi` (`__ballot_sync` / `__ffs` block culling, adaptive `32`/`64`/`128`/`256` block size) with portable 64-thread `#else` branch for `OpenCL`/`Metal`/`HIP`.
+  - **5.7d**: Switched direct-space inner-loop accumulation to `real phiAcc` (`LOCAL real tempPhi` on non-CUDA `#else` branch) and factored `ONE_4PI_EPS0` out of pair and scaled-1-4 loops, multiplying once in `mixed` precision at lane/tid `0`.
+- **Synced with `upstream/master` (`478b78e -> efdc5bd`, 32 commits)**: Fast-forwarded local/origin `master` to `efdc5bd` and merged into `cphmd-aho2022` as `fa13852` (resolved 2 minor conflicts: kept `addConstantPHEwaldEnergyKernel` + `if (useCpuPme && pmeio != NULL)` in `CommonCalcNonbondedForce.cpp`, and kept `data.exclusions` + `electrostaticPotentialPtr` in `CpuKernels.cpp`). Pushed `master` and `cphmd-aho2022` to `origin`.
+- **Verified Locally**:
+  - `pixi run --as-is build-openmm` succeeded cleanly both pre-merge (Opt 4) and post-merge (`290/290` targets in `54s`).
+  - `pixi run --as-is test`: **95/95 passed** in `236.24s` (Opt 4 `0950088`) and **95/95 passed** in `237.25s` (merged `fa13852`) across `Reference`, `CPU`, `OpenCL`, `Metal`.
+  - Deterministic 10-step accuracy cross-checks against `Reference` (`fa13852`):
+    - Case A (`100` 1D + `2` 3-state `HIS` + `120` `BUF`, `107` coords, `3` constraints): `OpenCL` `dE0_lam = 6.253e-13`, `dE10_lam = 3.151e-07`, `max_dLam10 = 1.103e-08`; `Metal` `dE0_lam = 6.253e-13`, `dE10_lam = 3.260e-07`, `max_dLam10 = 1.116e-08`.
+    - Case B (`20` 1D + `10` 3-state `HIS` + `40` `BUF`, `51` coords, `11` constraints hitting `numConstraints > 8` fallback + mid-run `updateParametersInContext` pH & polynomial coefficient switch): `OpenCL` `dE0_lam = 1.364e-12`, `dE10_lam = 2.411e-08`, `max_dLam10 = 9.071e-09`; `Metal` `dE0_lam = 1.364e-12`, `dE10_lam = 1.824e-08`, `max_dLam10 = 8.932e-09`.
+  - Metal 3,000-water ablation (`9,820` atoms, `1,000` steps + `100` warmup, `fa13852`):
+    - `fixed_charge`: `1388.2 µs/step` (`124.5 ns/day`) [Opt 3: `1418.0 µs`]
+    - `cph_calib_1site`: `1492.8 µs/step` (`+7.5%`, `+104.6 µs`) [Opt 3: `+7.4%`]
+    - `cph_calib_50sites`: `1565.0 µs/step` (`+12.7%`, `+176.8 µs`) [Opt 3: `+12.0%`]
+    - `cph_noconstraint_1site`: `1532.6 µs/step` (`+10.4%`) [Opt 3: `+10.6%`]
+    - `cph_full_1site`: `1537.0 µs/step` (`+10.7%`, `+148.8 µs`) [Opt 3: `+12.7%`, **-2.0% better**]
+    - `cph_full_10sites`: `1564.1 µs/step` (`+12.7%`) [Opt 3: `+13.8%`]
+    - `cph_full_50sites`: `1637.5 µs/step` (`+18.0%`) [Opt 3: `+19.0%`]
+    - `cph_full_100sites`: `1729.9 µs/step` (`+24.6%`) [Opt 3: `1746.3 µs`, `+23.2%`]
+
+---
+
 ## 3. Remaining TODO Subtasks
-
-### 5.7 Optimization 4 — Warp-Per-Atom Direct $\phi_i$, Zero-Division `constantPH.cc`, & 1-Barrier Warp-Shuffle Reductions
-
-Target files:
-- `openmm/platforms/common/include/openmm/common/CommonCalcConstantPHForce.h`
-- `openmm/platforms/common/src/CommonCalcConstantPHForce.cpp`
-- `openmm/platforms/common/src/kernels/constantPH.cc`
-- `openmm/platforms/common/include/openmm/common/CommonCalcNonbondedForce.h`
-- `openmm/platforms/common/src/CommonCalcNonbondedForce.cpp`
-- `openmm/platforms/common/src/kernels/nonbondedParameters.cc`
-
-#### Subtask 5.7a — Zero-Division `poly1DEnergyCoeffs`, `invLambdaMass`, & `coordInvBufferMult`
-- Add `poly1DEnergyCoeffsDev` and `coordInvBufferMultDev` to `CommonCalcConstantPHForce.{h,cpp}`:
-  - In `rebuildParameterBuffers`: populate `coordInvBufferMultVec[k] = 1.0 / static_cast<double>(c.bufferMultiplier)` and (in the 1D polynomial branch) `poly1DEnergyCoeffsVec` with `c.dvdlCoeffs[j] / static_cast<double>(cCount - j)`. Upload via `uploadDfArray`.
-  - Bind `finalizePostPmeKernel` arg `42` (`poly1DEnergyCoeffsDev`), `postStepKernel` arg `32` (scalar `invLambdaMass = 1.0 / lambdaMass` set in `postStepUpdate()`), and `postStepKernel` arg `33` (`coordInvBufferMultDev`); also rebind args `42` and `33` in `rebuildParameterBuffers(false)` when `resized && hasInitializedKernels`.
-- In `constantPH.cc`:
-  - Replace the 1D polynomial energy division loop in `finalizeConstantPHPostPme` with zero-division Horner evaluation (`ePoly = df_sub(df_mul(ePoly, lam), poly1DEnergyCoeffs[cStart + j]); ... energySingleMM = df_mul(ePoly, lam);`).
-  - Replace `1.0 / lambdaMass` and `1.0 / mDf` in `integrateAndConstrainLambda` with `invLambdaMass` and `coordInvBufferMult[i]`.
-
-#### Subtask 5.7b — 1-Barrier CUDA Warp-Shuffle Block Reductions (`df_reduce_block`)
-- In `constantPH.cc`, add `df_reduce_block(cph_df val, LOCAL_ARG cph_df* temp)`:
-  - Under `#if defined(__CUDA_ARCH__) && __CUDA_ARCH__ >= 700 && (defined(USE_DOUBLE_PRECISION) || defined(CPH_USE_NATIVE_DOUBLE)) && (WORK_GROUP_SIZE >= 32)`: warp-reduce via `__shfl_down_sync(0xffffffffu, val, offset)` (`offset = 16, 8, 4, 2, 1`), write `temp[LOCAL_ID >> 5] = val` on lane 0, single `SYNC_THREADS`, sum `temp[0..(WORK_GROUP_SIZE >> 5)-1]` into a local `total` on `LOCAL_ID == 0`, and return `total` *(do not write back to `temp[0]` to avoid a race without a trailing barrier)*.
-  - Keep portable halving-tree fallback under `#else`.
-- Use `df_reduce_block` for Phase 0 `BUF` reduction, Bussi `tempEkin`, and `computeConstraintDiff` (`numConstraints <= 8`), plus a combined 1-barrier warp-shuffle reduction for `sMM`/`sPH`/`sDwp` at the end of `finalizeConstantPHPostPme`.
-
-#### Subtask 5.7c — Warp-Per-Atom Zero-Barrier CUDA Direct-Space $\phi_i$ Kernel (`CPH_USE_CUDA_WARP_PHI`)
-- In `CommonCalcNonbondedForce.{h,cpp}`:
-  - Add `bool useCudaWarpDirectPhi` initialized to `false`; set `useCudaWarpDirectPhi = (!deviceIsCpu && getPlatform().getName() == "CUDA")` when `hasConstantPH`, and pass `paramsDefines["CPH_USE_CUDA_WARP_PHI"] = "1"`. *(Keep strictly aligned with the `#ifdef` in `nonbondedParameters.cc` so launch `blockSize` never mismatches `Metal`/`OpenCL`/`HIP`.)*
-  - In `setFinalizeNonbondedPhiCallback`, launch `computeDirectAndSelfPhiKernel->execute(numTit * 32, blockSize)` with adaptive `blockSize` (`32` for `numTit <= numThreadBlocks`, `64` for `<= 2*numThreadBlocks`, `128` for `<= 4*numThreadBlocks`, `256` above), fitting up to `960–1,920` titratable atoms in **1 wave** on T4.
-- In `nonbondedParameters.cc`, add `#ifdef CPH_USE_CUDA_WARP_PHI` branch inside `computeConstantPHDirectAndSelfPhi`:
-  - **Zero shared memory, zero `SYNC_THREADS`**: 1 warp (32 lanes) per titratable atom.
-  - When `CPH_USE_BLOCK_BOUNDS`: loop `blockBase += 32`, compute `includeBlock` for `b = blockBase + lane`, gather `unsigned int mask = __ballot_sync(0xffffffffu, includeBlock != 0)` *(call `__ballot_sync` directly — never OpenMM's `BALLOT(...)` macro, which has a trailing semicolon in `CudaContext.cpp:217`)*, and iterate passing blocks via `while (mask != 0) { int bit = __ffs((int) mask) - 1; mask &= mask - 1u; ... }`.
-  - Reduce `phiAcc` with 32-lane `__shfl_down_sync` (with `__shfl_down` / `__ballot` fallback for SM < 7.0), then at `lane == 0` convert to `mixed`, add self+plasma, and perform one `ATOMIC_ADD`.
-
-#### Subtask 5.7d — Inner-Loop `real phiAcc` Accumulation
-- In `computeConstantPHDirectAndSelfPhi` (`nonbondedParameters.cc`), accumulate `real phiAcc = 0;` (and `LOCAL real tempPhi[DIRECT_PHI_GROUP_SIZE];` on non-CUDA `#else` branch) matching `computeNonbonded` and `pme.cc`, casting `(mixed)` only once at lane/tid `0` for `self + plasma + fixed-point` conversion. Eliminates all FP64-pipe instructions from the inner pair loop in Mixed precision.
-
-#### Projected Post-Optimization-4 CUDA Performance
-- **3,000 waters (9,820 atoms), 1 site**: `+36.7 µs` (`+16.2%`) $\to$ **`~17–21.5 µs` (`~7.5–9.5%`)**
-- **3,000 waters (9,820 atoms), 50 sites**: `+47.2 µs` (`+20.9%`) $\to$ **`~26–31 µs` (`~11.5–13.7%`)**
-- **3,000 waters (9,820 atoms), 100 sites**: `+77.4 µs` (`+34.2%`) $\to$ **`~36–43 µs` (`~16–19%`)**
-- **6,000 waters (18,820 atoms), 1 site**: `+35.5 µs` (`+13.1%`) $\to$ **`~17–21 µs` (`~6.2–7.7%`)**
 
 ### 5.8 Re-Profile Optimization 4 on Colab CUDA (`--nsys`) + Import Protein Benchmarks
 - Build & verify **95/95 tests** locally (`Reference`, `CPU`, `OpenCL`, `Metal`), run large-system accuracy cross-checks (`max_dE < 1e-11`, `max_dLam10 < 1e-6`), verify no Metal ablation regression, push to `origin/cphmd-aho2022` + `origin/main` (NEVER `upstream`!), and run on Colab CUDA:
