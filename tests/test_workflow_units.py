@@ -800,16 +800,56 @@ def test_amber14sb_library_charges_and_14_scale():
     ]:
         assert lib.resolve_residue_type(alias).name == canon
 
-    # Verify bundled BUF+TYR seed matches sidechain-only atom lists
+    # Verify bundled BUF+TYR+GLU+LYS+CYS seed matches sidechain-only atom lists
     seed_path = Path(__file__).resolve().parent.parent / "omm_cph" / "data" / "amber14sb_tip3p_seed.json"
     seed = load_parameter_library(seed_path)
     assert seed.buffer.calibrated is True
     assert len(seed.buffer.dvdl_coefficients) > 1
-    assert seed.residues["TYR"].calibrated is True
-    for rname in ("ASP", "GLU", "HIS", "LYS", "CYS"):
+    for rname in ("TYR", "GLU", "LYS", "CYS"):
+        assert seed.residues[rname].calibrated is True
+        assert len(seed.residues[rname].states[0].dvdl_coefficients) > 1
+        assert seed.residues[rname].atom_names == lib.residues[rname].atom_names
+    for rname in ("ASP", "HIS"):
         assert seed.residues[rname].calibrated is False
         assert seed.residues[rname].atom_names == lib.residues[rname].atom_names
-    assert seed.residues["TYR"].atom_names == lib.residues["TYR"].atom_names
+
+
+def test_apply_validation_pka_offset():
+    """Verify 1D and multisite post-validation linear-offset polish shifts V^MM in the exact direction."""
+    import sys
+    from pathlib import Path
+
+    scripts_dir = str(Path(__file__).resolve().parent.parent / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from calibrate_compound import apply_validation_pka_offset
+    from omm_cph.calibration import evaluate_1d_potential
+
+    lib = default_amber14sb_library()
+    kT_ln10 = 8.31446261815324e-3 * 300.0 * math.log(10.0)
+
+    # 1D: pka_error = -1.0 (too deprotonated) -> delta_c < 0 -> V^MM(1) rises by +kT*ln(10)
+    asp = lib.resolve_residue_type("ASP")
+    asp.states[0].dvdl_coefficients = [10.0, -5.0, 20.0]
+    v_before = float(evaluate_1d_potential(np.array([1.0]), asp.states[0].dvdl_coefficients)[0])
+    dc = apply_validation_pka_offset(asp, pka_error=-1.0, temperature=300.0, damping=1.0)
+    v_after = float(evaluate_1d_potential(np.array([1.0]), asp.states[0].dvdl_coefficients)[0])
+    assert dc == pytest.approx(-kT_ln10, rel=1e-9)
+    assert v_after - v_before == pytest.approx(+kT_ln10, rel=1e-9)
+    # Higher-degree coefficients are untouched
+    assert asp.states[0].dvdl_coefficients[:2] == [10.0, -5.0]
+
+    # Multisite (HIS): pka_error = -0.8 (too deprotonated -> HIP too high) -> delta_0 > 0 -> V^MM(HIP) drops
+    his = lib.resolve_residue_type("HIS")
+    his.states[0].dvdl_coefficients = [1.0, 2.0, 3.0]
+    his.states[1].dvdl_coefficients = [4.0, 5.0, 6.0]
+    his.states[2].dvdl_coefficients = [0.0, 0.0, 0.0]
+    d0 = apply_validation_pka_offset(his, pka_error=-0.8, temperature=300.0, damping=0.85)
+    assert d0 == pytest.approx(+0.85 * 0.8 * kT_ln10, rel=1e-9)
+    assert his.states[0].dvdl_coefficients[-1] == pytest.approx(3.0 + d0, rel=1e-9)
+    # HID and HIE coefficients are untouched (tautomer ratio preserved)
+    assert his.states[1].dvdl_coefficients == [4.0, 5.0, 6.0]
+    assert his.states[2].dvdl_coefficients == [0.0, 0.0, 0.0]
 
 
 def test_calibrated_charmm36m_library_loads_all_residues():

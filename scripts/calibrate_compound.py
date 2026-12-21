@@ -476,6 +476,10 @@ def calibrate_2state_residue(
     cph.updateParametersInContext(cph_sim.context)
 
     for r_idx in range(ibr_rounds):
+        # Reset lambda to midpoint and redraw velocities each round to prevent conformational trapping
+        cph.setLambdas(cph_sim.context, [0.5, lam_buf_at_zero + 0.5 * buf_slope])
+        cph.setLambdaVelocities(cph_sim.context, [0.0, 0.0])
+        cph_sim.context.setVelocitiesToTemperature(float(temperature) * unit.kelvin)
         traj = _collect_free_lambda_samples(
             cph_sim,
             equil_steps=ibr_equil_steps,
@@ -662,6 +666,10 @@ def calibrate_multisite_residue(
     cph.updateParametersInContext(cph_sim.context)
 
     for r_idx in range(ibr_rounds):
+        # Reset lambda to simplex center and redraw velocities each round to prevent conformational trapping
+        cph.setLambdas(cph_sim.context, init_l + [init_buf])
+        cph.setLambdaVelocities(cph_sim.context, [0.0] * (n_states + 1))
+        cph_sim.context.setVelocitiesToTemperature(float(temperature) * unit.kelvin)
         traj = _collect_free_lambda_samples(
             cph_sim,
             equil_steps=ibr_equil_steps,
@@ -735,6 +743,43 @@ def calibrate_multisite_residue(
         "coefficients_per_state": coeffs_per_state,
         "elapsed_s": elapsed,
     }
+
+
+def apply_validation_pka_offset(
+    res_type: TitratableResidueType,
+    pka_error: float,
+    temperature: float = 300.0,
+    damping: float = 1.0,
+) -> float:
+    """Apply an exact linear-offset correction to ``dvdl_coefficients`` from validation ``pka_error``.
+
+    In ``ConstantPHForce``:
+    - 1D (2-state): ``V^MM(lambda) = -int_0^lambda poly(l) dl`` so adding ``delta_c``
+      to ``c[-1]`` shifts ``G(deprot) - G(prot)`` by ``-delta_c``. When validation finds
+      ``pka_error = fitted_pka - ref_pka < 0`` (too deprotonated), ``delta_c =
+      damping * kT ln(10) * pka_error < 0`` raises ``V^MM(1)`` and shifts ``pKa`` up.
+    - Multisite (e.g. 3-state HIS where state 0 is protonated reference):
+      ``V^MM(1, 0, ..., 0) = -c_0[-1] + ...`` so adding ``delta_0 =
+      -damping * kT ln(10) * pka_error`` to ``states[0].dvdl_coefficients[-1]``
+      shifts ``V^MM(prot)`` relative to all deprotonated states without altering
+      tautomer ratios.
+
+    Returns:
+        The applied shift ``delta_c`` (kJ/mol) added to ``states[0].dvdl_coefficients[-1]``.
+    """
+    if not math.isfinite(pka_error):
+        raise ValueError(f"pka_error must be finite, got {pka_error}")
+    kT_ln10 = 8.31446261815324e-3 * float(temperature) * math.log(10.0)
+    if res_type.is_multisite:
+        delta_c = -float(damping) * kT_ln10 * float(pka_error)
+    else:
+        delta_c = float(damping) * kT_ln10 * float(pka_error)
+    coeffs = list(res_type.states[0].dvdl_coefficients)
+    if not coeffs:
+        coeffs = [0.0]
+    coeffs[-1] = float(coeffs[-1]) + delta_c
+    res_type.states[0].dvdl_coefficients = coeffs
+    return delta_c
 
 
 def validate_model_compound(
@@ -988,6 +1033,23 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--barrier-kj", type=float, default=5.0, help="Effective double-well barrier for validation (default: 5.0 kJ/mol; halved for multisite).")
     parser.add_argument("--skip-validation", action="store_true", help="Skip pKa validation runs.")
     parser.add_argument("--validate-only", action="store_true", help="Skip calibration and only validate --input-lib.")
+    parser.add_argument(
+        "--val-polish-rounds",
+        type=int,
+        default=2,
+        help="Max post-validation linear-offset polish + re-validation rounds if |pKa error| > --val-pka-tol (default: 2; disabled in --validate-only).",
+    )
+    parser.add_argument(
+        "--val-pka-tol",
+        type=float,
+        default=0.20,
+        help="Model-compound validation |pKa error| tolerance in pH units (default: 0.20).",
+    )
+    parser.add_argument(
+        "--fail-on-val-error",
+        action="store_true",
+        help="Exit non-zero if any validated compound still exceeds --val-pka-tol after polish.",
+    )
     parser.add_argument("--resume", action="store_true", help="Skip species already recorded in --report-json.")
     parser.add_argument("--input-lib", type=Path, default=None, help="Existing ParameterLibrary JSON to load/resume (required for --forcefield custom).")
     parser.add_argument("--output-lib", type=Path, default=None, help="Output calibrated ParameterLibrary JSON path.")
@@ -1160,15 +1222,26 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             _save_outputs(lib, output_lib, report, report_json)
 
     if not args.skip_validation:
+        max_polish = 0 if args.validate_only else max(0, int(args.val_polish_rounds))
+        val_tol = float(args.val_pka_tol)
         for rname in targets:
             if rname == "BUF":
                 continue
             res_type = lib.resolve_residue_type(rname)
             key = res_type.name
             if args.resume and key in report["validation"]:
-                print(f"Skipping {key} validation (--resume: already in report).", flush=True)
-                continue
-            report["validation"][key] = validate_model_compound(
+                prev_err = report["validation"][key].get("pka_error")
+                if prev_err is not None and abs(float(prev_err)) <= val_tol:
+                    print(
+                        f"Skipping {key} validation (--resume: already in report with err={float(prev_err):+.3f}).",
+                        flush=True,
+                    )
+                    continue
+                print(
+                    f"Re-validating {key} despite --resume (previous pka_error={prev_err} exceeds tol={val_tol:.2f}).",
+                    flush=True,
+                )
+            val_res = validate_model_compound(
                 res_name=key,
                 lib=lib,
                 platform=platform,
@@ -1193,7 +1266,86 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 target_residue_index=args.target_residue_index,
                 barrier_kj=args.barrier_kj,
             )
+            polish_history: List[Dict[str, Any]] = []
+            for p_round in range(1, max_polish + 1):
+                pka_err = val_res.get("pka_error")
+                if pka_err is None or not math.isfinite(float(pka_err)):
+                    break
+                if abs(float(pka_err)) <= val_tol:
+                    break
+                damping = 0.85 if p_round == 1 else 0.75
+                delta_c = apply_validation_pka_offset(
+                    res_type, float(pka_err), temperature=args.temperature, damping=damping
+                )
+                print(
+                    f"  [{key}] Validation |err|={abs(float(pka_err)):.3f} > {val_tol:.2f}; "
+                    f"polish round {p_round}/{max_polish}: applied delta_c={delta_c:+.3f} kJ/mol "
+                    f"(damping={damping:.2f}) and re-validating on a fresh box...",
+                    flush=True,
+                )
+                polish_history.append({
+                    "round": p_round,
+                    "pre_pka_error": float(pka_err),
+                    "damping": damping,
+                    "delta_c_kj": float(delta_c),
+                })
+                val_res = validate_model_compound(
+                    res_name=key,
+                    lib=lib,
+                    platform=platform,
+                    forcefield=args.forcefield,
+                    ff_files=ff_files,
+                    water_model=args.water_model,
+                    box_nm=args.box_nm,
+                    cutoff_nm=cutoff_nm,
+                    switch_nm=switch_nm,
+                    temperature=args.temperature,
+                    dt_ps=args.dt_ps,
+                    n_buffers=args.n_buffers,
+                    val_equil_steps=args.val_equil_steps,
+                    val_prod_steps=args.val_prod_steps,
+                    sample_interval=args.sample_interval,
+                    use_barostat=use_barostat,
+                    npt_equil_steps=args.npt_equil_steps,
+                    carboxyl_barrier_kj=args.carboxyl_barrier_kj,
+                    lower_carboxyl=lower_carboxyl,
+                    cap=cap,
+                    solute_pdb=args.solute_pdb,
+                    target_residue_index=args.target_residue_index,
+                    barrier_kj=args.barrier_kj,
+                )
+            if polish_history:
+                val_res["polish_history"] = polish_history
+                if key in report["calibration"]:
+                    if res_type.is_multisite:
+                        report["calibration"][key]["coefficients_per_state"] = [
+                            list(st.dvdl_coefficients) for st in res_type.states
+                        ]
+                    else:
+                        report["calibration"][key]["coefficients"] = list(
+                            res_type.states[0].dvdl_coefficients
+                        )
+            report["validation"][key] = val_res
             _save_outputs(lib, output_lib, report, report_json)
+
+        if args.fail_on_val_error:
+            failed = []
+            for rname in targets:
+                if rname == "BUF":
+                    continue
+                key = lib.resolve_residue_type(rname).name
+                err = report["validation"].get(key, {}).get("pka_error")
+                if err is None or not math.isfinite(float(err)) or abs(float(err)) > val_tol:
+                    failed.append((key, err))
+            if failed:
+                _save_outputs(lib, output_lib, report, report_json)
+                msg = ", ".join(f"{k}={v}" for k, v in failed)
+                print(
+                    f"\nERROR: Model-compound validation failed tolerance ({val_tol:.2f} pH units): {msg}",
+                    file=sys.stderr,
+                    flush=True,
+                )
+                return 1
 
     _save_outputs(lib, output_lib, report, report_json)
     print(f"\nSaved calibrated library to {output_lib} and report to {report_json}", flush=True)

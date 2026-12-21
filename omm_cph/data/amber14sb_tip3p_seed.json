@@ -112,7 +112,12 @@
           },
           "reference_pka": 4.25,
           "dvdl_coefficients": [
-            0.0
+            443.1871615274795,
+            -1567.2818258001541,
+            1664.0306449936443,
+            -664.461483331459,
+            -268.1188282786382,
+            92.3169393892883
           ]
         }
       ],
@@ -123,7 +128,7 @@
         "GLUH"
       ],
       "default_barrier": 5.0,
-      "calibrated": false
+      "calibrated": true
     },
     "HIS": {
       "name": "HIS",
@@ -293,7 +298,12 @@
           },
           "reference_pka": 10.4,
           "dvdl_coefficients": [
-            0.0
+            1544.470147055305,
+            -4283.951408834205,
+            3831.0650025606883,
+            -1282.186301203733,
+            -272.5669935671081,
+            221.25893244129995
           ]
         }
       ],
@@ -303,7 +313,7 @@
         "LSN"
       ],
       "default_barrier": 5.0,
-      "calibrated": false
+      "calibrated": true
     },
     "TYR": {
       "name": "TYR",
@@ -399,7 +409,12 @@
           },
           "reference_pka": 8.55,
           "dvdl_coefficients": [
-            0.0
+            -148.24179689858144,
+            519.7350460301237,
+            -542.3828610305625,
+            93.77249084664783,
+            -637.4271290924221,
+            -36.15626209323695
           ]
         }
       ],
@@ -410,7 +425,7 @@
         "CYH"
       ],
       "default_barrier": 5.0,
-      "calibrated": false
+      "calibrated": true
     }
   },
   "metadata": {
@@ -437,6 +452,13 @@
     "lower_carboxyl": true,
     "platform": "CUDA",
     "charge_convention": "sidechain_only_fixed_backbone",
-    "seeded_from": "amber14sb_colab_run1_buf_and_tyr"
+    "seeded_from": "amber14sb_sidechain_run2_buf_tyr_glu_lys_cys",
+    "seeded_species": [
+      "BUF",
+      "TYR",
+      "GLU",
+      "LYS",
+      "CYS"
+    ]
   }
 }
