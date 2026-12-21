@@ -473,8 +473,10 @@ def test_recommended_buffer_count_and_register_site():
         meta = builder.register_site_from_residue(topo, res)
         assert meta.initial_lambdas == [0.0]
 
-    # 4 GLUs swinging from 0 to -4 e requires at least 8 buffers so |q_buf| <= 0.5 e
-    assert builder.recommended_buffer_count() >= 8
+    # 4 GLUs swinging from 0 to -4 e requires at least 10 buffers with default headroom=0.8
+    # (|q_buf| <= 0.4 e so lam_buf stays inside [0.1, 0.9]); headroom=1.0 allows 8.
+    assert builder.recommended_buffer_count() >= 10
+    assert builder.recommended_buffer_count(headroom=1.0) >= 8
 
     his_res = _MockRes(4, "HIS", "5", his_atoms)
     his_meta = builder.register_site_from_residue(topo, his_res)
@@ -750,21 +752,25 @@ def test_simplex_grid_and_multisite_ti_and_ibr():
 
 
 def test_amber14sb_library_charges_and_14_scale():
-    """Verify Amber ff14SB library exact integer charges, aliases, barriers, and 1/1.2 1-4 scaling."""
+    """Verify Amber ff14SB sidechain-only charges, Delta Q=-1, aliases, barriers, 1/1.2 1-4 scale, and seed."""
+    from pathlib import Path
+
     lib = default_amber14sb_library()
     assert lib.forcefield_name == "Amber14SB"
     assert lib.coulomb14_scale == pytest.approx(1.0 / 1.2, abs=1e-12)
 
-    for rname, q0_exp, q1_exp, pka_exp in [
-        ("ASP", 0.0, -1.0, 3.65),
-        ("GLU", 0.0, -1.0, 4.25),
-        ("LYS", 1.0, 0.0, 10.4),
-        ("TYR", 0.0, -1.0, 9.8),
-        ("CYS", 0.0, -1.0, 8.55),
+    backbone_atoms = {"N", "H", "CA", "HA", "C", "O"}
+
+    for rname, pka_exp in [
+        ("ASP", 3.65),
+        ("GLU", 4.25),
+        ("LYS", 10.4),
+        ("TYR", 9.8),
+        ("CYS", 8.55),
     ]:
         rt = lib.resolve_residue_type(rname)
-        assert rt.net_charge(None) == pytest.approx(q0_exp, abs=1e-4)
-        assert rt.net_charge(0) == pytest.approx(q1_exp, abs=1e-4)
+        assert not (set(rt.atom_names) & backbone_atoms), f"{rname} should exclude backbone atoms"
+        assert rt.delta_charges()[0] == pytest.approx(-1.0, abs=1e-6)
         assert rt.states[0].reference_pka == pytest.approx(pka_exp)
 
     # Check Amber TYR phenolate symmetry and zeroed HH dummy charge
@@ -779,10 +785,11 @@ def test_amber14sb_library_charges_and_14_scale():
 
     his = lib.resolve_residue_type("HIP")
     assert his.name == "HIS" and his.is_multisite
+    assert not (set(his.atom_names) & backbone_atoms), "HIS should exclude backbone atoms"
     assert his.default_barrier == pytest.approx(2.5)
-    assert his.net_charge(0) == pytest.approx(1.0, abs=1e-4)
-    assert his.net_charge(1) == pytest.approx(0.0, abs=1e-4)
-    assert his.net_charge(2) == pytest.approx(0.0, abs=1e-4)
+    assert his.net_charge(1) - his.net_charge(0) == pytest.approx(-1.0, abs=1e-6)
+    assert his.net_charge(2) - his.net_charge(0) == pytest.approx(-1.0, abs=1e-6)
+    assert his.net_charge(1) == pytest.approx(his.net_charge(2), abs=1e-6)
     assert his.states[1].reference_pka == pytest.approx(6.92)
     assert his.states[2].reference_pka == pytest.approx(6.53)
 
@@ -792,6 +799,17 @@ def test_amber14sb_library_charges_and_14_scale():
         ("HIE", "HIS"), ("LYN", "LYS"), ("CYM", "CYS"), ("TYM", "TYR"), ("TYD", "TYR"),
     ]:
         assert lib.resolve_residue_type(alias).name == canon
+
+    # Verify bundled BUF+TYR seed matches sidechain-only atom lists
+    seed_path = Path(__file__).resolve().parent.parent / "omm_cph" / "data" / "amber14sb_tip3p_seed.json"
+    seed = load_parameter_library(seed_path)
+    assert seed.buffer.calibrated is True
+    assert len(seed.buffer.dvdl_coefficients) > 1
+    assert seed.residues["TYR"].calibrated is True
+    for rname in ("ASP", "GLU", "HIS", "LYS", "CYS"):
+        assert seed.residues[rname].calibrated is False
+        assert seed.residues[rname].atom_names == lib.residues[rname].atom_names
+    assert seed.residues["TYR"].atom_names == lib.residues["TYR"].atom_names
 
 
 def test_calibrated_charmm36m_library_loads_all_residues():
@@ -1084,16 +1102,29 @@ def test_builder_amide_h_aliasing():
         def atoms(self):
             return self._atoms
 
-    topo = SimpleNamespace(bonds=lambda: [])
-    # Amber library expects H; give CHARMM HN
-    amber_builder = ConstantPHBuilder(library=default_amber14sb_library(), pH=7.0)
+    # Custom library/template requesting "H" against a CHARMM-named residue with "HN"
     asp_charmm_hn = _MockRes(
         0, "ASP", "1",
         [_MockAtom(i, n) for i, n in enumerate(["N", "HN", "CA", "HA", "CB", "HB2", "HB3", "CG", "OD1", "OD2", "HD2", "C", "O"])],
     )
-    site_a = amber_builder.register_site_from_residue(topo, asp_charmm_hn)
-    assert "HN" in site_a.atom_names
-    assert len(set(site_a.particle_indices)) == len(site_a.particle_indices)
+    resolved, indices, missing = ConstantPHBuilder._resolve_residue_atoms(
+        asp_charmm_hn, ["N", "H", "CA", "HA", "CB", "HB2", "HB3", "CG", "OD1", "OD2", "HD2", "C", "O"]
+    )
+    assert not missing
+    assert "HN" in resolved
+    assert len(set(indices)) == len(indices)
+
+    # Reverse direction: template requesting "HN" against an Amber-named residue with "H"
+    asp_amber_h = _MockRes(
+        1, "ASP", "2",
+        [_MockAtom(i, n) for i, n in enumerate(["N", "H", "CA", "HA", "CB", "HB2", "HB3", "CG", "OD1", "OD2", "HD2", "C", "O"])],
+    )
+    resolved_r, indices_r, missing_r = ConstantPHBuilder._resolve_residue_atoms(
+        asp_amber_h, ["N", "HN", "CA", "HA", "CB", "HB2", "HB3", "CG", "OD1", "OD2", "HD2", "C", "O"]
+    )
+    assert not missing_r
+    assert "H" in resolved_r
+    assert len(set(indices_r)) == len(indices_r)
 
 
 def test_amber14sb_capped_models_and_buffer_box():

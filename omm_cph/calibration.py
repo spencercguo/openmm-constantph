@@ -778,6 +778,7 @@ def inverse_boltzmann_refinement_multisite(
 
         centers_list: List[List[float]] = []
         counts_list: List[int] = []
+        tri_ijk_list: List[Tuple[int, int, int, bool]] = []
         # Enumerate all M^2 congruent triangles
         for i_val in range(m):
             for j_val in range(m - i_val):
@@ -788,6 +789,7 @@ def inverse_boltzmann_refinement_multisite(
                 u1 = (j_val + 1.0 / 3.0) / m
                 centers_list.append([lo + scale * u0, lo + scale * u1])
                 counts_list.append(c_up)
+                tri_ijk_list.append((i_val, j_val, k_up, True))
                 # Down triangle: i + j + k = m - 2
                 k_dn = (m - 2) - i_val - j_val
                 if k_dn >= 0:
@@ -796,11 +798,13 @@ def inverse_boltzmann_refinement_multisite(
                     u1_d = (j_val + 2.0 / 3.0) / m
                     centers_list.append([lo + scale * u0_d, lo + scale * u1_d])
                     counts_list.append(c_dn)
+                    tri_ijk_list.append((i_val, j_val, k_dn, False))
 
         centers = np.asarray(centers_list, dtype=np.float64)
         flat_counts = np.asarray(counts_list, dtype=np.float64)
         in_simplex = np.ones(flat_counts.shape[0], dtype=bool)
     else:
+        tri_ijk_list = []
         indep_samples = arr[:, :n_indep]
         hist_range = [lambda_bounds] * n_indep
         counts, edges = np.histogramdd(indep_samples, bins=n_bins_per_axis, range=hist_range)
@@ -844,11 +848,47 @@ def inverse_boltzmann_refinement_multisite(
     delta_v = -kT * np.log(probs)
 
     if subtract_dwp_walls:
-        dwp_sum = np.zeros_like(delta_v)
-        for v in range(n_indep):
-            dwp_sum += _dwp_barrier0_potential(sel_centers[:, v])
-        dwp_sum += _dwp_barrier0_potential(1.0 - np.sum(sel_centers, axis=1))
-        delta_v = delta_v - dwp_sum
+        if num_states == 3:
+            # 16-point (N=4 sub-triangle centroid) bin-averaged Boltzmann DWP wall quadrature
+            # matching inverse_boltzmann_refinement_1d to avoid corner/edge bias.
+            n_sub = 4
+            sub_bary: List[Tuple[float, float, float]] = []
+            for a_sub in range(n_sub):
+                for b_sub in range(n_sub - a_sub):
+                    r_up = (a_sub + 1.0 / 3.0) / n_sub
+                    s_up = (b_sub + 1.0 / 3.0) / n_sub
+                    sub_bary.append((r_up, s_up, 1.0 - r_up - s_up))
+                    if a_sub + b_sub < n_sub - 1:
+                        r_dn = (a_sub + 2.0 / 3.0) / n_sub
+                        s_dn = (b_sub + 2.0 / 3.0) / n_sub
+                        sub_bary.append((r_dn, s_dn, 1.0 - r_dn - s_dn))
+            bary = np.asarray(sub_bary, dtype=np.float64)
+            sel_indices = np.flatnonzero(mask)
+            dwp_bin_avg = np.empty(sel_indices.shape[0], dtype=np.float64)
+            for out_i, tri_idx in enumerate(sel_indices):
+                i_val, j_val, k_val, is_up = tri_ijk_list[int(tri_idx)]
+                if is_up:
+                    u0_q = (i_val + bary[:, 0]) / m
+                    u1_q = (j_val + bary[:, 1]) / m
+                    u2_q = (k_val + bary[:, 2]) / m
+                else:
+                    u0_q = (i_val + 1.0 - bary[:, 0]) / m
+                    u1_q = (j_val + 1.0 - bary[:, 1]) / m
+                    u2_q = (k_val + 1.0 - bary[:, 2]) / m
+                v_q = (
+                    _dwp_barrier0_potential(lo + scale * u0_q)
+                    + _dwp_barrier0_potential(lo + scale * u1_q)
+                    + _dwp_barrier0_potential(lo + scale * u2_q)
+                )
+                v_min = float(np.min(v_q))
+                dwp_bin_avg[out_i] = v_min - kT * math.log(float(np.mean(np.exp(-(v_q - v_min) / kT))))
+            delta_v = delta_v - dwp_bin_avg
+        else:
+            dwp_sum = np.zeros_like(delta_v)
+            for v in range(n_indep):
+                dwp_sum += _dwp_barrier0_potential(sel_centers[:, v])
+            dwp_sum += _dwp_barrier0_potential(1.0 - np.sum(sel_centers, axis=1))
+            delta_v = delta_v - dwp_sum
 
     delta_v = delta_v - np.min(delta_v)
     flatness_error = float(np.max(delta_v) - np.min(delta_v))

@@ -484,7 +484,7 @@ def calibrate_2state_residue(
         )
         lam_samples = traj[:, 0]
         prot_res = compute_protonation_fraction(lam_samples, low_cutoff=0.2, high_cutoff=0.8)
-        damping = 0.5 if r_idx == 0 else (0.35 if r_idx == 1 else 0.25)
+        damping = (0.5, 0.35, 0.25)[r_idx] if r_idx < 3 else 0.20
         try:
             new_coeffs, flat_err = inverse_boltzmann_refinement_1d(
                 lambda_samples=lam_samples,
@@ -670,7 +670,7 @@ def calibrate_multisite_residue(
         )
         site_lams = traj[:, :n_states]
         pops = compute_multisite_populations(site_lams, low_cutoff=0.2, high_cutoff=0.8)
-        damping = 0.5 if r_idx == 0 else (0.35 if r_idx == 1 else 0.25)
+        damping = (0.5, 0.35, 0.25)[r_idx] if r_idx < 3 else 0.20
         try:
             new_coeffs, flat_err = inverse_boltzmann_refinement_multisite(
                 lambda_samples=site_lams,
@@ -967,6 +967,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument("--ti-equil-steps", type=int, default=3000, help="TI equilibration steps per window (default: 3000).")
     parser.add_argument("--ti-prod-steps", type=int, default=15000, help="TI production steps per window (default: 15000).")
     parser.add_argument("--ibr-rounds", type=int, default=3, help="Number of IBR refinement rounds (default: 3).")
+    parser.add_argument(
+        "--ibr-rounds-multisite",
+        type=int,
+        default=None,
+        help="Optional override for multisite IBR rounds (defaults to --ibr-rounds).",
+    )
     parser.add_argument("--ibr-equil-steps", type=int, default=5000, help="IBR equilibration steps per round (default: 5000).")
     parser.add_argument("--ibr-prod-steps", type=int, default=120000, help="IBR production steps per round (default: 120000).")
     parser.add_argument("--val-equil-steps", type=int, default=5000, help="Validation equilibration steps per pH (default: 5000).")
@@ -1104,7 +1110,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     n_buffers=args.n_buffers,
                     ti_equil_steps=args.ti_equil_steps,
                     ti_prod_steps=args.ti_prod_steps,
-                    ibr_rounds=args.ibr_rounds,
+                    ibr_rounds=(
+                        args.ibr_rounds_multisite
+                        if args.ibr_rounds_multisite is not None
+                        else args.ibr_rounds
+                    ),
                     ibr_equil_steps=args.ibr_equil_steps,
                     ibr_prod_steps=args.ibr_prod_steps,
                     sample_interval=args.sample_interval,

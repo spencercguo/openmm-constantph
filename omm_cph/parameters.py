@@ -511,17 +511,28 @@ def default_charmm36m_library() -> ParameterLibrary:
 def default_amber14sb_library() -> ParameterLibrary:
     """Build the built-in Amber ff14SB + TIP3P constant-pH parameter library.
 
-    Uses exact RESP partial charges from OpenMM's ``amber14/protein.ff14SB.xml``
-    with ``coulomb14_scale = 1.0 / 1.2`` (``0.8333333333333334``):
-    - ``ASP`` (2-state ``ASH`` -> ``ASP``, pKa=3.65, ΔQ = 0 -> -1 e)
-    - ``GLU`` (2-state ``GLH`` -> ``GLU``, pKa=4.25, ΔQ = 0 -> -1 e)
-    - ``HIS`` (3-state multisite ``HIP``/``HID``/``HIE``, pKa=[None, 6.92, 6.53], Q=[+1, 0, 0] e)
-    - ``LYS`` (2-state ``LYS`` -> ``LYN``, pKa=10.4, ΔQ = +1 -> 0 e)
-    - ``TYR`` (2-state ``TYR`` -> ``TYM``, pKa=9.8, ΔQ = 0 -> -1 e; protonated
-      state uses exact ``amber14/protein.ff14SB.xml`` RESP charges, while
-      deprotonated ``TYR_deprot`` uses phenolate-delocalized charges since
-      ``amber14/protein.ff14SB.xml`` omits ``TYM``)
-    - ``CYS`` (2-state ``CYS`` -> ``CYM``, pKa=8.55, ΔQ = 0 -> -1 e)
+    Uses sidechain-only RESP partial charges derived from OpenMM's
+    ``amber14/protein.ff14SB.xml`` with ``coulomb14_scale = 1.0 / 1.2``
+    (``0.8333333333333334``):
+
+    Backbone atoms (``N``, ``H``, ``CA``, ``HA``, ``C``, ``O``) stay fixed at
+    their protonated ``amber14/protein.ff14SB.xml`` values (omitted from
+    ``atom_names``), and the small backbone charge residual between protonated
+    and deprotonated templates is absorbed into ``CB`` so ``ΔQ = -1.0000 e`` is
+    strictly confined to the side chain. This preserves model-compound-to-protein
+    1–4 electrostatic transferability (matching Amber ``constph.lib`` and
+    Sequeira et al., *J. Chem. Theory Comput.* 2024, ``st-AMBER 14SB``).
+
+    - ``ASP`` (2-state ``ASH`` -> ``ASP``, pKa=3.65, ΔQ = -1 e, backbone fixed)
+    - ``GLU`` (2-state ``GLH`` -> ``GLU``, pKa=4.25, ΔQ = -1 e, backbone fixed)
+    - ``HIS`` (3-state multisite ``HIP``/``HID``/``HIE``, pKa=[None, 6.92, 6.53],
+      sidechain Q=[+0.9427, -0.0573, -0.0573] e; full Q=[+1, 0, 0] e)
+    - ``LYS`` (2-state ``LYS`` -> ``LYN``, pKa=10.4, ΔQ = -1 e, backbone fixed)
+    - ``TYR`` (2-state ``TYR`` -> ``TYM``, pKa=9.8, ΔQ = -1 e; ring/hydroxyl
+      atoms only; protonated state uses exact ``amber14/protein.ff14SB.xml``
+      RESP charges, while deprotonated ``TYR_deprot`` uses phenolate-delocalized
+      charges since ``amber14/protein.ff14SB.xml`` omits ``TYM``)
+    - ``CYS`` (2-state ``CYS`` -> ``CYM``, pKa=8.55, ΔQ = -1 e, backbone fixed)
     - ``BUF`` (Buslaev et al. 2022 proton buffer)
 
     Note:
@@ -530,26 +541,22 @@ def default_amber14sb_library() -> ParameterLibrary:
         production pKa calculations.
     """
     asp_atoms = [
-        "N", "H", "CA", "HA", "CB", "HB2", "HB3",
-        "CG", "OD1", "OD2", "HD2", "C", "O",
+        "CB", "HB2", "HB3", "CG", "OD1", "OD2", "HD2",
     ]
     asp = TitratableResidueType(
         name="ASP",
         atom_names=asp_atoms,
         state0_charges={
-            "N": -0.4157, "H": 0.2719, "CA": 0.0341, "HA": 0.0864,
             "CB": -0.0316, "HB2": 0.0488, "HB3": 0.0488,
             "CG": 0.6462, "OD1": -0.5554, "OD2": -0.6376, "HD2": 0.4747,
-            "C": 0.5973, "O": -0.5679,
         },
         states=[
             TitratableStateSpec(
                 name="ASP_deprot",
+                # Backbone residual (-0.1480 e) absorbed into CB (-0.0303 - 0.1480 = -0.1783)
                 charges={
-                    "N": -0.5163, "H": 0.2936, "CA": 0.0381, "HA": 0.0880,
-                    "CB": -0.0303, "HB2": -0.0122, "HB3": -0.0122,
+                    "CB": -0.1783, "HB2": -0.0122, "HB3": -0.0122,
                     "CG": 0.7994, "OD1": -0.8014, "OD2": -0.8014, "HD2": 0.0000,
-                    "C": 0.5366, "O": -0.5819,
                 },
                 reference_pka=3.65,
                 dvdl_coefficients=[0.0],
@@ -561,28 +568,24 @@ def default_amber14sb_library() -> ParameterLibrary:
     )
 
     glu_atoms = [
-        "N", "H", "CA", "HA", "CB", "HB2", "HB3",
-        "CG", "HG2", "HG3", "CD", "OE1", "OE2", "HE2", "C", "O",
+        "CB", "HB2", "HB3", "CG", "HG2", "HG3", "CD", "OE1", "OE2", "HE2",
     ]
     glu = TitratableResidueType(
         name="GLU",
         atom_names=glu_atoms,
         state0_charges={
-            "N": -0.4157, "H": 0.2719, "CA": 0.0145, "HA": 0.0779,
             "CB": -0.0071, "HB2": 0.0256, "HB3": 0.0256,
             "CG": -0.0174, "HG2": 0.0430, "HG3": 0.0430,
             "CD": 0.6801, "OE1": -0.5838, "OE2": -0.6511, "HE2": 0.4641,
-            "C": 0.5973, "O": -0.5679,
         },
         states=[
             TitratableStateSpec(
                 name="GLU_deprot",
+                # Backbone residual (-0.0958 e) absorbed into CB (0.0560 - 0.0958 = -0.0398)
                 charges={
-                    "N": -0.5163, "H": 0.2936, "CA": 0.0397, "HA": 0.1105,
-                    "CB": 0.0560, "HB2": -0.0173, "HB3": -0.0173,
+                    "CB": -0.0398, "HB2": -0.0173, "HB3": -0.0173,
                     "CG": 0.0136, "HG2": -0.0425, "HG3": -0.0425,
                     "CD": 0.8054, "OE1": -0.8188, "OE2": -0.8188, "HE2": 0.0000,
-                    "C": 0.5366, "O": -0.5819,
                 },
                 reference_pka=4.25,
                 dvdl_coefficients=[0.0],
@@ -594,9 +597,8 @@ def default_amber14sb_library() -> ParameterLibrary:
     )
 
     his_atoms = [
-        "N", "H", "CA", "HA", "CB", "HB2", "HB3",
-        "CG", "ND1", "HD1", "CE1", "HE1", "NE2", "HE2", "CD2", "HD2",
-        "C", "O",
+        "CB", "HB2", "HB3", "CG", "ND1", "HD1",
+        "CE1", "HE1", "NE2", "HE2", "CD2", "HD2",
     ]
     his = TitratableResidueType(
         name="HIS",
@@ -606,35 +608,34 @@ def default_amber14sb_library() -> ParameterLibrary:
             TitratableStateSpec(
                 name="HIP",
                 charges={
-                    "N": -0.3479, "H": 0.2747, "CA": -0.1354, "HA": 0.1212,
                     "CB": -0.0414, "HB2": 0.0810, "HB3": 0.0810,
                     "CG": -0.0012, "ND1": -0.1513, "HD1": 0.3866,
                     "CE1": -0.0170, "HE1": 0.2681, "NE2": -0.1718, "HE2": 0.3911,
-                    "CD2": -0.1141, "HD2": 0.2317, "C": 0.7341, "O": -0.5894,
+                    "CD2": -0.1141, "HD2": 0.2317,
                 },
                 reference_pka=None,
                 dvdl_coefficients=[0.0],
             ),
             TitratableStateSpec(
                 name="HID",
+                # Backbone residual vs HIP (-0.0648 e) absorbed into CB (-0.0462 - 0.0648 = -0.1110)
                 charges={
-                    "N": -0.4157, "H": 0.2719, "CA": 0.0188, "HA": 0.0881,
-                    "CB": -0.0462, "HB2": 0.0402, "HB3": 0.0402,
+                    "CB": -0.1110, "HB2": 0.0402, "HB3": 0.0402,
                     "CG": -0.0266, "ND1": -0.3811, "HD1": 0.3649,
                     "CE1": 0.2057, "HE1": 0.1392, "NE2": -0.5727, "HE2": 0.0000,
-                    "CD2": 0.1292, "HD2": 0.1147, "C": 0.5973, "O": -0.5679,
+                    "CD2": 0.1292, "HD2": 0.1147,
                 },
                 reference_pka=6.92,
                 dvdl_coefficients=[0.0],
             ),
             TitratableStateSpec(
                 name="HIE",
+                # Backbone residual vs HIP (-0.0938 e) absorbed into CB (-0.0074 - 0.0938 = -0.1012)
                 charges={
-                    "N": -0.4157, "H": 0.2719, "CA": -0.0581, "HA": 0.1360,
-                    "CB": -0.0074, "HB2": 0.0367, "HB3": 0.0367,
+                    "CB": -0.1012, "HB2": 0.0367, "HB3": 0.0367,
                     "CG": 0.1868, "ND1": -0.5432, "HD1": 0.0000,
                     "CE1": 0.1635, "HE1": 0.1435, "NE2": -0.2795, "HE2": 0.3339,
-                    "CD2": -0.2207, "HD2": 0.1862, "C": 0.5973, "O": -0.5679,
+                    "CD2": -0.2207, "HD2": 0.1862,
                 },
                 reference_pka=6.53,
                 dvdl_coefficients=[0.0],
@@ -646,33 +647,29 @@ def default_amber14sb_library() -> ParameterLibrary:
     )
 
     lys_atoms = [
-        "N", "H", "CA", "HA", "CB", "HB2", "HB3",
-        "CG", "HG2", "HG3", "CD", "HD2", "HD3",
-        "CE", "HE2", "HE3", "NZ", "HZ1", "HZ2", "HZ3", "C", "O",
+        "CB", "HB2", "HB3", "CG", "HG2", "HG3", "CD", "HD2", "HD3",
+        "CE", "HE2", "HE3", "NZ", "HZ1", "HZ2", "HZ3",
     ]
     lys = TitratableResidueType(
         name="LYS",
         atom_names=lys_atoms,
         state0_charges={
-            "N": -0.3479, "H": 0.2747, "CA": -0.2400, "HA": 0.1426,
             "CB": -0.0094, "HB2": 0.0362, "HB3": 0.0362,
             "CG": 0.0187, "HG2": 0.0103, "HG3": 0.0103,
             "CD": -0.0479, "HD2": 0.0621, "HD3": 0.0621,
             "CE": -0.0143, "HE2": 0.1135, "HE3": 0.1135,
             "NZ": -0.3854, "HZ1": 0.3400, "HZ2": 0.3400, "HZ3": 0.3400,
-            "C": 0.7341, "O": -0.5894,
         },
         states=[
             TitratableStateSpec(
                 name="LYS_deprot",
+                # Backbone residual (-0.06116 e) absorbed into CB (-0.04845 - 0.06116 = -0.10961)
                 charges={
-                    "N": -0.4157, "H": 0.2719, "CA": -0.07206, "HA": 0.0994,
-                    "CB": -0.04845, "HB2": 0.0340, "HB3": 0.0340,
+                    "CB": -0.10961, "HB2": 0.0340, "HB3": 0.0340,
                     "CG": 0.06612, "HG2": 0.01041, "HG3": 0.01041,
                     "CD": -0.03768, "HD2": 0.01155, "HD3": 0.01155,
                     "CE": 0.32604, "HE2": -0.03358, "HE3": -0.03358,
                     "NZ": -1.03581, "HZ1": 0.0000, "HZ2": 0.38604, "HZ3": 0.38604,
-                    "C": 0.5973, "O": -0.5679,
                 },
                 reference_pka=10.4,
                 dvdl_coefficients=[0.0],
@@ -684,21 +681,17 @@ def default_amber14sb_library() -> ParameterLibrary:
     )
 
     tyr_atoms = [
-        "N", "H", "CA", "HA", "CB", "HB2", "HB3",
         "CG", "CD1", "HD1", "CE1", "HE1", "CZ", "OH", "HH",
-        "CE2", "HE2", "CD2", "HD2", "C", "O",
+        "CE2", "HE2", "CD2", "HD2",
     ]
     tyr = TitratableResidueType(
         name="TYR",
         atom_names=tyr_atoms,
         state0_charges={
-            "N": -0.4157, "H": 0.2719, "CA": -0.0014, "HA": 0.0876,
-            "CB": -0.0152, "HB2": 0.0295, "HB3": 0.0295,
             "CG": -0.0011, "CD1": -0.1906, "HD1": 0.1699,
             "CE1": -0.2341, "HE1": 0.1656, "CZ": 0.3226,
             "OH": -0.5579, "HH": 0.3992,
             "CE2": -0.2341, "HE2": 0.1656, "CD2": -0.1906, "HD2": 0.1699,
-            "C": 0.5973, "O": -0.5679,
         },
         states=[
             TitratableStateSpec(
@@ -706,13 +699,10 @@ def default_amber14sb_library() -> ParameterLibrary:
                 # amber14/protein.ff14SB.xml omits TYM; backbone and CB/HB2/HB3 stay fixed
                 # while -1.0000 e is delocalized symmetrically over the phenolate ring (HH=0.0).
                 charges={
-                    "N": -0.4157, "H": 0.2719, "CA": -0.0014, "HA": 0.0876,
-                    "CB": -0.0152, "HB2": 0.0295, "HB3": 0.0295,
                     "CG": -0.1411, "CD1": -0.2156, "HD1": 0.1399,
                     "CE1": -0.3341, "HE1": 0.1306, "CZ": 0.5024,
                     "OH": -0.8185, "HH": 0.0000,
                     "CE2": -0.3341, "HE2": 0.1306, "CD2": -0.2156, "HD2": 0.1399,
-                    "C": 0.5973, "O": -0.5679,
                 },
                 reference_pka=9.8,
                 dvdl_coefficients=[0.0],
@@ -724,23 +714,22 @@ def default_amber14sb_library() -> ParameterLibrary:
     )
 
     cys_atoms = [
-        "N", "H", "CA", "HA", "CB", "HB2", "HB3", "SG", "HG", "C", "O",
+        "CB", "HB2", "HB3", "SG", "HG",
     ]
     cys = TitratableResidueType(
         name="CYS",
         atom_names=cys_atoms,
         state0_charges={
-            "N": -0.4157, "H": 0.2719, "CA": 0.0213, "HA": 0.1124,
             "CB": -0.1231, "HB2": 0.1112, "HB3": 0.1112,
-            "SG": -0.3119, "HG": 0.1933, "C": 0.5973, "O": -0.5679,
+            "SG": -0.3119, "HG": 0.1933,
         },
         states=[
             TitratableStateSpec(
                 name="CYS_deprot",
+                # Backbone residual (-0.1180 e) absorbed into CB (-0.2413 - 0.1180 = -0.3593)
                 charges={
-                    "N": -0.4157, "H": 0.2719, "CA": -0.0351, "HA": 0.0508,
-                    "CB": -0.2413, "HB2": 0.1122, "HB3": 0.1122,
-                    "SG": -0.8844, "HG": 0.0000, "C": 0.5973, "O": -0.5679,
+                    "CB": -0.3593, "HB2": 0.1122, "HB3": 0.1122,
+                    "SG": -0.8844, "HG": 0.0000,
                 },
                 reference_pka=8.55,
                 dvdl_coefficients=[0.0],

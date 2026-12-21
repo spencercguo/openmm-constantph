@@ -23,7 +23,7 @@ Following **Aho et al. (JCTC 2022)** and **Buslaev et al. (JCTC 2022)**, `Consta
    - **CHARMM36m** (`charmm36.xml`, `charmm36/water.xml`): Capped model compounds (`ACE-X-CT3` / `ACE-X-CT2`) are single-residue patches (`HN`, `HB1/HB2`, `HG1/HG2`, `HD1/HD2`, `HE1/HE2`, `CYS:HG1`).
    - **Amber ff14SB** (`amber14/protein.ff14SB.xml`, `amber14/tip3p.xml`): Capped model compounds (`ACE-X-NME` / `ACE-X-NHE`) are **3 separate residues** (`ACE`, middle residue `ASH`/`GLH`/`HIP`/`LYS`/`TYR`/`CYS`, and `NME`/`NHE`) using PDB v3 atom names (`H`, `HB2/HB3`, `HG2/HG3`, `HD2/HD3`, `HE2/HE3`, `CYS:HG`).
    - `ConstantPHBuilder._resolve_residue_atoms()` automatically aliases methylene pairs (`H*1/H*2 <-> H*2/H*3`), thiol hydrogen (`HG1 <-> HG`), and backbone amide hydrogen (`H <-> HN`) without mapping two logical atoms to the same particle index.
-   - **Amber backbone-charge caveat**: Unlike CHARMM36 (whose sidechain charge changes are isolated inside sidechain atoms), Amber ff14SB RESP charges include small backbone (`N`, `H`, `CA`, `HA`, `C`, `O`) shifts between protonated and deprotonated templates (e.g., `ASH`/`ASP`, `GLH`/`GLU`, `HIP`/`HID`/`HIE`, `LYS`/`LYN`). Those backbone atoms are therefore included in `TitratableResidueType.atom_names` for Amber ff14SB. Avoid making N- or C-terminal charged residues (`NASP`, `CASP`, etc.) titratable unless you supply terminus-specific RESP state charges.
+   - **Amber ff14SB fixed-backbone sidechain-only rule**: Unlike CHARMM36, raw `amber14/protein.ff14SB.xml` RESP templates alter backbone (`N`, `H`, `CA`, `HA`, `C`, `O`) charges between protonated and deprotonated states ($\sum \Delta q_{\text{NHCO}} = -0.1536\ e$ for `ASP`/`GLU`, $-0.1859\ e$ for `HIS`/`LYS`). In an `ACE-X-NME` model compound, `X.N` has 1–4 electrostatic interactions (`scale = 1/1.2`) with `ACE.HH31/32/33` (`+0.3369 e`), artificially stabilizing deprotonation by `-27.45 kJ/mol`, whereas in proteins those 1–4 partners are `(i-1).N/CB/HA` (`~ -0.52 e`, opposite sign) — causing a `~ +18 kJ/mol` (`+3.16 pH unit`) transferability shift in direct MD (`ACE-ASH-NME` vs `ACE-ALA-ASH-ALA-NME`). Therefore, `default_amber14sb_library()` keeps backbone atoms (`N`, `H`, `CA`, `HA`, `C`, `O`) **fixed** at their protonated `ff14SB` values (omitted from `atom_names`) and absorbs the small backbone residual into `CB` so $\Delta Q = -1.0000\ e$ is strictly confined to the side chain (matching Amber `constph.lib` and Sequeira et al., *J. Chem. Theory Comput.* 2024, `st-AMBER 14SB`). This also keeps terminal titratable residues consistent with internal residues.
 
 ---
 
@@ -92,8 +92,8 @@ All built-in and custom parameter libraries serialize to a single JSON file load
     },
     "HIS": {
       "name": "HIS",
-      "atom_names": ["N", "H", "CA", "HA", "CB", "HB2", "HB3", "CG", "ND1", "HD1", "CE1", "HE1", "NE2", "HE2", "CD2", "HD2", "C", "O"],
-      "state0_charges": {"N": 0.0, "...": 0.0},
+      "atom_names": ["CB", "HB2", "HB3", "CG", "ND1", "HD1", "CE1", "HE1", "NE2", "HE2", "CD2", "HD2"],
+      "state0_charges": {"CB": 0.0, "...": 0.0},
       "states": [
         {"name": "HIP", "charges": {"...": 0.0}, "reference_pka": null, "dvdl_coefficients": [0.0]},
         {"name": "HSD", "charges": {"...": 0.0}, "reference_pka": 6.92, "dvdl_coefficients": [0.0]},

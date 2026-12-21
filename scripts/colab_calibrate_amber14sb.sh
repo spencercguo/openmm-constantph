@@ -5,7 +5,7 @@
 #
 # Automatically checks CUDA, installs Pixi, builds/reuses the OpenMM ConstantPHForce
 # fork with CUDA, and checkpoints outputs to Google Drive when mounted
-# (/content/drive/MyDrive/openmm-constantph/amber14sb).
+# (/content/drive/MyDrive/openmm-constantph/amber14sb_sidechain).
 #
 # Usage:
 #   bash scripts/colab_calibrate_amber14sb.sh
@@ -19,12 +19,13 @@
 #   RESIDUES="BUF ASP GLU LYS TYR CYS HIS"
 #   TI_PROD_STEPS=100000       # 200 ps/window
 #   IBR_ROUNDS=3
+#   IBR_ROUNDS_MULTISITE=4
 #   IBR_PROD_STEPS=500000      # 1.0 ns/round
 #   VAL_PROD_STEPS=1000000     # 2.0 ns/pH
 #   REMD_CYCLES=2000           # 2000 x 500 steps = 2.0 ns/replica
 #   FORCE_REBUILD=0
 #   FORCE_RERUN=0
-#   SAVE_DIR=/content/drive/MyDrive/openmm-constantph/amber14sb
+#   SAVE_DIR=/content/drive/MyDrive/openmm-constantph/amber14sb_sidechain
 
 set -euo pipefail
 
@@ -64,6 +65,7 @@ RESIDUES="${RESIDUES:-BUF ASP GLU LYS TYR CYS HIS}"
 TI_EQUIL_STEPS="${TI_EQUIL_STEPS:-15000}"
 TI_PROD_STEPS="${TI_PROD_STEPS:-100000}"
 IBR_ROUNDS="${IBR_ROUNDS:-3}"
+IBR_ROUNDS_MULTISITE="${IBR_ROUNDS_MULTISITE:-4}"
 IBR_EQUIL_STEPS="${IBR_EQUIL_STEPS:-15000}"
 IBR_PROD_STEPS="${IBR_PROD_STEPS:-500000}"
 VAL_EQUIL_STEPS="${VAL_EQUIL_STEPS:-25000}"
@@ -72,9 +74,11 @@ REMD_CYCLES="${REMD_CYCLES:-2000}"
 
 REPO_OUTPUT_LIB="${REPO_ROOT}/omm_cph/data/amber14sb_tip3p_calibrated.json"
 REPO_REPORT_JSON="${REPO_ROOT}/docs/calibration_amber14sb_report.json"
+SEED_LIB="${REPO_ROOT}/omm_cph/data/amber14sb_tip3p_seed.json"
+SEED_REPORT_JSON="${REPO_ROOT}/docs/calibration_amber14sb_seed_report.json"
 
 if [[ -z "${SAVE_DIR:-}" && -d "/content/drive/MyDrive" ]]; then
-    SAVE_DIR="/content/drive/MyDrive/openmm-constantph/amber14sb"
+    SAVE_DIR="/content/drive/MyDrive/openmm-constantph/amber14sb_sidechain"
 fi
 if [[ -n "${SAVE_DIR:-}" ]]; then
     mkdir -p "${SAVE_DIR}"
@@ -82,7 +86,7 @@ if [[ -n "${SAVE_DIR:-}" ]]; then
     REPORT_JSON="${REPORT_JSON:-${SAVE_DIR}/calibration_amber14sb_report.json}"
     echo "Persistent output enabled (SAVE_DIR=${SAVE_DIR})"
 else
-    SAVE_DIR="${REPO_ROOT}/colab_outputs/amber14sb"
+    SAVE_DIR="${REPO_ROOT}/colab_outputs/amber14sb_sidechain"
     mkdir -p "${SAVE_DIR}"
     OUTPUT_LIB="${OUTPUT_LIB:-${REPO_OUTPUT_LIB}}"
     REPORT_JSON="${REPORT_JSON:-${REPO_REPORT_JSON}}"
@@ -139,7 +143,16 @@ pixi run verify-platforms
 # Stage 1: Amber ff14SB + TIP3P Model-Compound TI/IBR Calibration & Validation
 # ---------------------------------------------------------------------------
 if [[ "${RUN_CALIBRATE}" == "1" ]]; then
-    echo "=== [Stage 1/2] Running Amber ff14SB + TIP3P Calibration (${RESIDUES}) ==="
+    echo "=== [Stage 1/2] Running Amber ff14SB + TIP3P Sidechain-Only Calibration (${RESIDUES}) ==="
+    if [[ "${FORCE_RERUN}" != "1" && ! -f "${OUTPUT_LIB}" && -f "${SEED_LIB}" ]]; then
+        mkdir -p "$(dirname "${OUTPUT_LIB}")"
+        cp "${SEED_LIB}" "${OUTPUT_LIB}"
+        if [[ ! -f "${REPORT_JSON}" && -f "${SEED_REPORT_JSON}" ]]; then
+            mkdir -p "$(dirname "${REPORT_JSON}")"
+            cp "${SEED_REPORT_JSON}" "${REPORT_JSON}"
+        fi
+        echo "Seeded verified BUF and TYR calibrations from ${SEED_LIB} (reused via --resume)."
+    fi
     CALIBRATE_ARGS=(
         --forcefield amber14sb
         --platform CUDA
@@ -148,6 +161,7 @@ if [[ "${RUN_CALIBRATE}" == "1" ]]; then
         --ti-equil-steps "${TI_EQUIL_STEPS}"
         --ti-prod-steps "${TI_PROD_STEPS}"
         --ibr-rounds "${IBR_ROUNDS}"
+        --ibr-rounds-multisite "${IBR_ROUNDS_MULTISITE}"
         --ibr-equil-steps "${IBR_EQUIL_STEPS}"
         --ibr-prod-steps "${IBR_PROD_STEPS}"
         --val-equil-steps "${VAL_EQUIL_STEPS}"
@@ -188,13 +202,22 @@ run_protein() {
         return
     fi
     echo "=== Running Amber ff14SB ${bench} pH-REMD Benchmark ==="
+    local lib_arg="${OUTPUT_LIB}"
+    if [[ ! -f "${lib_arg}" ]]; then
+        if [[ -f "${REPO_OUTPUT_LIB}" ]]; then
+            lib_arg="${REPO_OUTPUT_LIB}"
+        else
+            echo "ERROR: Calibrated Amber ff14SB library not found (${OUTPUT_LIB} or ${REPO_OUTPUT_LIB})." >&2
+            return 1
+        fi
+    fi
     mkdir -p "${out_dir}"
     pixi run benchmark-protein -- \
         --forcefield amber14sb \
         --benchmark "${bench}" \
         --platform CUDA \
         --mode remd \
-        --library "${OUTPUT_LIB}" \
+        --library "${lib_arg}" \
         --remd-cycles "${REMD_CYCLES}" \
         --output-dir "${out_dir}"
     cp "${report_file}" "${REPO_ROOT}/docs/pka_report_${bench}_amber14sb.json"

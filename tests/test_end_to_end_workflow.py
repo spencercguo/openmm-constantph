@@ -841,6 +841,21 @@ def test_amber14sb_capped_asp_and_his_dynamics(platform_name: str):
         _, _, scale0 = cph.getScaled14ExceptionParameters(0)
         assert scale0 == pytest.approx(1.0 / 1.2, abs=1e-12)
 
+        # Verify backbone atoms are excluded from titratable atoms and from
+        # inter-residue scaled 1-4 exceptions (intra-residue sidechain CG--N,
+        # HB*--C/H etc. are expected 1-4 pairs touching fixed backbone atoms).
+        bb_indices = {
+            int(a.index) for a in mid_res.atoms() if a.name in {"N", "H", "CA", "HA", "C", "O"}
+        }
+        mid_res_indices = {int(a.index) for a in mid_res.atoms()}
+        tit_indices = set(builder.titratable_atom_indices(include_buffer=False))
+        assert not (tit_indices & bb_indices)
+        for ex_i in range(cph.getNumScaled14Exceptions()):
+            p1, p2, _ = cph.getScaled14ExceptionParameters(ex_i)
+            assert (p1 in tit_indices) or (p2 in tit_indices)
+            if (p1 not in mid_res_indices) or (p2 not in mid_res_indices):
+                assert p1 not in bb_indices and p2 not in bb_indices
+
         q_nb_init = sum(
             nb.getParticleParameters(i)[0].value_in_unit(unit.elementary_charge)
             for i in range(nb.getNumParticles())
@@ -864,6 +879,92 @@ def test_amber14sb_capped_asp_and_his_dynamics(platform_name: str):
         lams = sim.get_lambdas()
         assert np.all(np.isfinite(lams))
         assert abs(_compute_total_charge_from_lambdas(cph, nb, lams)) < 1e-5
+
+
+def test_amber14sb_all_residues_integer_charges_and_tyr_seed_fd():
+    """Verify Amber ff14SB sidechain-only charges combine with ff14SB backbones to exact integers,
+    and verify seeded TYR neutral finite-difference vs analytical dV/dlambda on Reference."""
+    from omm_cph import build_capped_amino_acid, default_amber14sb_library, load_parameter_library
+
+    lib = default_amber14sb_library()
+    expected = [
+        ("ASP", "ASH", 0.0, -1.0),
+        ("GLU", "GLH", 0.0, -1.0),
+        ("HIS", "HIP", 1.0, 0.0),
+        ("LYS", "LYS", 1.0, 0.0),
+        ("TYR", "TYR", 0.0, -1.0),
+        ("CYS", "CYS", 0.0, -1.0),
+    ]
+    for rname, mid_name, q_prot_exp, q_deprot_exp in expected:
+        mod, system, nb = build_capped_amino_acid(
+            rname,
+            cap="NME",
+            box_nm=2.2,
+            nonbonded_cutoff_nm=0.8,
+            forcefield="amber14sb",
+        )
+        mid_res = next(r for r in mod.topology.residues() if r.name == mid_name)
+        rt = lib.resolve_residue_type(rname)
+        tit_set = set(rt.atom_names)
+        fixed_q = sum(
+            nb.getParticleParameters(a.index)[0].value_in_unit(unit.elementary_charge)
+            for a in mid_res.atoms()
+            if a.name not in tit_set
+        )
+        if rt.is_multisite:
+            assert fixed_q + rt.net_charge(0) == pytest.approx(q_prot_exp, abs=1e-4)
+            assert fixed_q + rt.net_charge(1) == pytest.approx(q_deprot_exp, abs=1e-4)
+            assert fixed_q + rt.net_charge(2) == pytest.approx(q_deprot_exp, abs=1e-4)
+        else:
+            assert fixed_q + rt.net_charge(None) == pytest.approx(q_prot_exp, abs=1e-4)
+            assert fixed_q + rt.net_charge(0) == pytest.approx(q_deprot_exp, abs=1e-4)
+
+    # Verify seeded TYR library gives finite energy and exact neutral FD dV/dlambda
+    seed_path = Path(__file__).resolve().parent.parent / "omm_cph" / "data" / "amber14sb_tip3p_seed.json"
+    seed_lib = load_parameter_library(seed_path)
+    mod, system, nb = build_capped_amino_acid(
+        "TYR", cap="NME", box_nm=2.2, nonbonded_cutoff_nm=0.8, forcefield="amber14sb"
+    )
+    mid_res = next(r for r in mod.topology.residues() if r.name == "TYR")
+    builder = ConstantPHBuilder(
+        library=seed_lib, pH=9.8, temperature=300.0, use_charge_constraints=True
+    )
+    builder.register_site_from_residue(mod.topology, mid_res, type_name="TYR")
+    builder.add_buffer_particles(
+        mod, mod.positions, system, nb, n_buffers=4, min_solute_distance_nm=0.4
+    )
+    cph, _ = builder.build_constant_ph_force(system, mod.topology, nb, coulomb14_scale=None)
+    integrator = openmm.LangevinMiddleIntegrator(300.0, 1.0, 0.002)
+    sim = ConstantPHSimulation(
+        mod.topology,
+        system,
+        integrator,
+        cph,
+        platform=openmm.Platform.getPlatformByName("Reference"),
+        positions=mod.positions,
+    )
+    sim.minimize(maxIterations=100)
+    ctx = sim.context
+    lams = list(cph.getLambdas(ctx))
+    lams[0] = 0.5
+    lams[1] = 0.5 + 0.5 / 4.0
+    cph.setLambdas(ctx, lams)
+    e0 = ctx.getState(getEnergy=True, getForces=True).getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
+    assert math.isfinite(e0)
+    de, dmm, dph, ddwp = cph.getDvdlComponents(ctx)
+    an_0 = sum(x[0].value_in_unit(unit.kilojoule_per_mole) for x in (de, dmm, dph, ddwp))
+    an_1 = sum(x[1].value_in_unit(unit.kilojoule_per_mole) for x in (de, dmm, dph, ddwp))
+    an_dir = an_0 + 0.25 * an_1
+
+    eps = 1e-4
+    l_p = [lams[0] + eps, lams[1] + eps / 4.0]
+    cph.setLambdas(ctx, l_p)
+    e_p = ctx.getState(getEnergy=True).getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
+    l_m = [lams[0] - eps, lams[1] - eps / 4.0]
+    cph.setLambdas(ctx, l_m)
+    e_m = ctx.getState(getEnergy=True).getPotentialEnergy().value_in_unit(unit.kilojoule_per_mole)
+    fd_dir = (e_p - e_m) / (2.0 * eps)
+    assert fd_dir == pytest.approx(an_dir, abs=1e-4)
 
 
 def test_calibrate_compound_cli_smoke_and_resume(tmp_path: Path):

@@ -406,13 +406,17 @@ class ConstantPHBuilder:
         self,
         nonbonded_force: Optional[Any] = None,
         charge_constraint_group: Optional[int] = None,
+        headroom: float = 0.8,
     ) -> int:
-        """Compute recommended ``BUF`` particle count ensuring ``|q_buf| <= 0.5 e``.
+        """Compute recommended ``BUF`` particle count with safety headroom.
 
         Defaults to at least ``max(2, ceil(1.5 * n_titratable_sites))``, and scales
-        up if the worst-case charge excursion across all protonation states
-        requires additional buffer capacity to stay within ``[q_min, q_max]``.
+        up so even the worst-case charge excursion across all protonation states
+        keeps ``|q_buf| <= headroom * min(|q_min|, |q_max|)`` (i.e., ``lam_buf``
+        inside ``[0.1, 0.9]`` for the default ``headroom=0.8``).
         """
+        if not (0.0 < headroom <= 1.0):
+            raise ValueError(f"headroom must be in (0, 1], got {headroom}")
         group_sites = [
             s for s in self._sites
             if not s.is_buffer
@@ -452,8 +456,9 @@ class ConstantPHBuilder:
         max_abs_q_buf = min(abs(buf_spec.q_min), abs(buf_spec.q_max))
         if max_abs_q_buf <= 0.0:
             max_abs_q_buf = 0.5
+        max_eff_q_buf = float(headroom) * max_abs_q_buf
 
-        m_charge = math.ceil(worst_abs_charge / max_abs_q_buf - 1e-12)
+        m_charge = math.ceil(worst_abs_charge / max_eff_q_buf - 1e-12)
         m_default = max(2, math.ceil(1.5 * n_sites))
         return max(m_default, m_charge)
 
