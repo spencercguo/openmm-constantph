@@ -21,7 +21,7 @@ The following table summarizes verified capabilities, hardware status, and curre
 
 Use [Pixi](https://pixi.sh) to provision the locked `conda-forge` build/runtime toolchain (Python 3.11–3.13, `cmake`, `ninja`, `swig`, `doxygen`, `cython`, `numpy`, `scipy`, `pytest`, and editable `omm_cph` via `pixi.lock`), compile the OpenMM 8.7.0 fork (`cphmd-aho2022`), and run the test suite—no `brew`, `apt-get`, `venv`, or `pip` setup needed. For system prerequisites, CMake overrides, and troubleshooting, see [docs/00_USER_GUIDE.md](docs/00_USER_GUIDE.md).
 
-1. Ensure system prerequisites are installed (`xcode-select --install` on macOS; `g++` and CUDA Toolkit `nvcc` on Linux/Colab) and install [Pixi](https://pixi.sh):
+1. Ensure system prerequisites are installed (`xcode-select --install` on macOS; `g++` ≥ 8 and CUDA Toolkit `nvcc` on Linux/Colab) and install [Pixi](https://pixi.sh):
 
    ```bash
    brew install pixi                                # macOS

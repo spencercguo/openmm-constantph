@@ -10,7 +10,7 @@ Only minimal system prerequisites are required before running `pixi install`:
 
 | Component | macOS (Apple Silicon) | Linux (NVIDIA CUDA) | Notes |
 | :--- | :--- | :--- | :--- |
-| **C++ compiler** | Apple `clang++` (`xcode-select --install`) | `g++` | Requires C++17 support (preinstalled on Colab) |
+| **C++ compiler** | Apple `clang++` (`xcode-select --install`) | `g++` ≥ 8 | Requires C++17 support and GCC 8+ (the AVX headers use `_mm256_setr_m128i`, missing in older GCC; preinstalled on Colab). Check with `g++ --version`; the build fails with "`_mm256_setr_m128i` was not declared in this scope" on GCC 7 or older |
 | **GPU toolchain** | Apple `Metal` & `OpenCL` frameworks (Xcode CLT) | NVIDIA driver (`nvidia-smi`) & CUDA Toolkit (`nvcc`) | `scripts/colab_cuda_verify.sh` checks `nvidia-smi` and `nvcc` |
 | **Package & task runner** | `pixi` (`brew install pixi` or `install.sh`) | `pixi` (`curl -fsSL https://pixi.sh/install.sh \| bash`) | Provisions all build & Python tools in `.pixi/envs/default` |
 | **Pixi-managed tools** | `cmake`, `ninja`, `swig`, `doxygen`, `cython`, Python 3.11–3.13, `numpy`, `scipy`, `pytest`, `omm_cph` | Same | Locked in `pixi.lock` (`conda-forge`); no manual `venv` or `pip` needed |
@@ -81,7 +81,7 @@ The script accepts environment overrides including `CPH_REPO`, `CPH_BRANCH` (def
 
 To run the Pixi workflow manually on Linux:
 
-1. Ensure `g++` and the CUDA Toolkit (`nvcc`) are installed, then install Pixi if not already present:
+1. Ensure `g++` (version 8 or newer) and the CUDA Toolkit (`nvcc`) are installed, then install Pixi if not already present:
 
    ```bash
    curl -fsSL https://pixi.sh/install.sh | bash
