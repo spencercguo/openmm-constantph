@@ -12,7 +12,33 @@ from scipy.optimize import curve_fit
 
 @dataclass
 class ProtonationResult:
-    """Protonation statistics for a 2-state titratable site trajectory."""
+    """Protonation statistics for a two-state titratable site trajectory.
+
+    Attributes
+    ----------
+    deprot_fraction : float
+        Deprotonated fraction ``N_deprot / (N_prot + N_deprot)``.
+    deprot_stderr : float
+        Block-averaged standard error of ``deprot_fraction``.
+    prot_fraction : float
+        Protonated fraction ``1 - deprot_fraction``.
+    physical_fraction : float
+        Fraction of frames falling in either physical end-state region.
+    n_prot : int
+        Number of frames with ``lambda < low_cutoff``.
+    n_deprot : int
+        Number of frames with ``lambda > high_cutoff``.
+    n_total : int
+        Total number of frames in the trajectory.
+    n_transitions : int
+        Total number of completed physical state transitions.
+    n_0_to_1 : int
+        Number of protonated-to-deprotonated transitions.
+    n_1_to_0 : int
+        Number of deprotonated-to-protonated transitions.
+    block_fractions : numpy.ndarray
+        Per-block deprotonated fractions used to estimate ``deprot_stderr``.
+    """
 
     deprot_fraction: float
     deprot_stderr: float
@@ -29,7 +55,23 @@ class ProtonationResult:
 
 @dataclass
 class MultisitePopulationResult:
-    """State populations for a K-state multisite residue trajectory."""
+    """State populations for a K-state multisite residue trajectory.
+
+    Attributes
+    ----------
+    populations : numpy.ndarray
+        Normalized population of each state over physical frames, shape ``(K,)``.
+    stderrs : numpy.ndarray
+        Block-averaged standard errors for each state population, shape ``(K,)``.
+    physical_fraction : float
+        Fraction of frames assigned to a physical end state.
+    state_counts : numpy.ndarray
+        Raw frame counts per physical state, shape ``(K,)``.
+    n_total : int
+        Total number of frames in the trajectory.
+    n_transitions : int
+        Number of completed transitions between distinct physical states.
+    """
 
     populations: np.ndarray
     stderrs: np.ndarray
@@ -41,7 +83,23 @@ class MultisitePopulationResult:
 
 @dataclass
 class TitrationFitResult:
-    """Result of Henderson-Hasselbalch / Hill equation nonlinear regression."""
+    """Result of Henderson--Hasselbalch or Hill titration curve regression.
+
+    Attributes
+    ----------
+    pka : float
+        Fitted macroscopic :math:`\\mathrm{p}K_a`.
+    pka_stderr : float
+        Standard error of ``pka`` from the fit covariance matrix.
+    hill_n : float
+        Fitted Hill cooperativity coefficient (``1.0`` when fixed).
+    hill_n_stderr : float
+        Standard error of ``hill_n`` (``0.0`` when fixed).
+    r_squared : float
+        Coefficient of determination :math:`R^2`.
+    residuals : numpy.ndarray
+        Residuals ``deprot_fractions - predicted`` at each pH value.
+    """
 
     pka: float
     pka_stderr: float
@@ -57,12 +115,27 @@ def compute_protonation_fraction(
     high_cutoff: float = 0.8,
     n_blocks: int = 5,
 ) -> ProtonationResult:
-    """Compute deprotonated fraction ``S_deprot`` and transition counts from 1D ``lambda``.
+    """Compute deprotonated fraction and transition counts from a 1D lambda trajectory.
 
-    Frames with ``lambda < low_cutoff`` are assigned to protonated state ``0``,
-    frames with ``lambda > high_cutoff`` to deprotonated state ``1``, and frames
-    in ``[low_cutoff, high_cutoff]`` are excluded as intermediate transition states:
-    ``S_deprot = N_{lambda > high} / (N_{lambda < low} + N_{lambda > high})``.
+    Frames with ``lambda < low_cutoff`` are assigned to the protonated state,
+    frames with ``lambda > high_cutoff`` are assigned to the deprotonated state,
+    and frames in ``[low_cutoff, high_cutoff]`` are excluded as transition states.
+
+    Parameters
+    ----------
+    lambda_traj : sequence of float
+        One-dimensional trajectory of a single :math:`\\lambda` coordinate.
+    low_cutoff : float, optional
+        Upper threshold defining the protonated state (default ``0.2``).
+    high_cutoff : float, optional
+        Lower threshold defining the deprotonated state (default ``0.8``).
+    n_blocks : int, optional
+        Number of blocks for standard-error estimation (default ``5``).
+
+    Returns
+    -------
+    ProtonationResult
+        Protonation fractions, transition counts, and block-averaged error.
     """
     if not (0.0 < low_cutoff < high_cutoff < 1.0):
         raise ValueError(
@@ -149,10 +222,27 @@ def compute_multisite_populations(
     high_cutoff: float = 0.8,
     n_blocks: int = 5,
 ) -> MultisitePopulationResult:
-    """Compute state populations for a K-state multisite trajectory ``(T, K)``.
+    """Compute state populations for a K-state multisite trajectory.
 
-    Frame ``t`` is assigned to physical state ``k`` when ``lambda[t, k] > high_cutoff``
-    and ``lambda[t, m] < low_cutoff`` for all ``m != k``.
+    Frame ``t`` is assigned to physical state ``k`` when
+    ``lambda[t, k] > high_cutoff`` and ``lambda[t, m] < low_cutoff`` for all
+    ``m != k``.
+
+    Parameters
+    ----------
+    lambda_traj_k : array-like of shape (T, K)
+        Trajectory of ``K >= 2`` coupled :math:`\\lambda` coordinates.
+    low_cutoff : float, optional
+        Upper threshold for inactive coordinates (default ``0.2``).
+    high_cutoff : float, optional
+        Lower threshold for the active state coordinate (default ``0.8``).
+    n_blocks : int, optional
+        Number of blocks for standard-error estimation (default ``5``).
+
+    Returns
+    -------
+    MultisitePopulationResult
+        Normalized state populations, standard errors, and transition counts.
     """
     if not (0.0 < low_cutoff < high_cutoff < 1.0):
         raise ValueError(
@@ -224,7 +314,22 @@ def compute_multisite_populations(
 
 
 def henderson_hasselbalch(pH: np.ndarray, pka: float, hill_n: float = 1.0) -> np.ndarray:
-    """Evaluate Hill / Henderson-Hasselbalch deprotonated fraction."""
+    """Evaluate the Hill or Henderson--Hasselbalch deprotonated fraction.
+
+    Parameters
+    ----------
+    pH : array-like of float
+        Solution pH values.
+    pka : float
+        Macroscopic :math:`\\mathrm{p}K_a`.
+    hill_n : float, optional
+        Hill cooperativity coefficient (default ``1.0``).
+
+    Returns
+    -------
+    numpy.ndarray
+        Predicted deprotonated fractions at each pH value.
+    """
     pH_arr = np.asarray(pH, dtype=np.float64)
     exponent = np.clip(hill_n * (pka - pH_arr), -100.0, 100.0)
     return 1.0 / (1.0 + np.power(10.0, exponent))
@@ -236,10 +341,26 @@ def fit_titration_curve(
     stderrs: Optional[Sequence[float]] = None,
     fix_hill_n: bool = False,
 ) -> TitrationFitResult:
-    """Fit deprotonated fractions vs pH to Henderson-Hasselbalch or Hill equation.
+    """Fit deprotonated fractions against pH using the Henderson--Hasselbalch or Hill equation.
 
-    Model:
-        ``S_deprot(pH) = 1 / (1 + 10^(n * (pKa - pH)))``
+    Fits :math:`S(\\mathrm{pH}) = 1 / (1 + 10^{n(\\mathrm{p}K_a - \\mathrm{pH})})`.
+
+    Parameters
+    ----------
+    pH_values : sequence of float
+        Simulation pH values.
+    deprot_fractions : sequence of float
+        Observed deprotonated fractions at each pH value.
+    stderrs : sequence of float, optional
+        Standard errors for weighted nonlinear least squares. If ``None``,
+        performs an unweighted fit.
+    fix_hill_n : bool, optional
+        If ``True``, fix ``hill_n = 1.0`` (Henderson--Hasselbalch). Default ``False``.
+
+    Returns
+    -------
+    TitrationFitResult
+        Fitted :math:`\\mathrm{p}K_a`, Hill coefficient, uncertainties, and residuals.
     """
     ph = np.asarray(pH_values, dtype=np.float64)
     y = np.asarray(deprot_fractions, dtype=np.float64)

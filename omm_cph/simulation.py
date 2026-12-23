@@ -30,9 +30,29 @@ def _unwrap_scalar(val: Any, unit_name: Optional[str] = None) -> float:
 
 
 class LambdaReporter:
-    """OpenMM Simulation reporter recording lambda coordinates, dvdl, and energies.
+    """OpenMM ``Simulation`` reporter recording :math:`\\lambda` coordinates, derivatives, and energies.
 
-    Compatible with ``openmm.app.Simulation.reporters``. Supports CSV and NPZ output.
+    Compatible with ``openmm.app.Simulation.reporters`` and supports CSV and NPZ
+    output formats.
+
+    Parameters
+    ----------
+    file : str, pathlib.Path, or file-like
+        Output file path or open text file handle (for CSV output).
+    reportInterval : int
+        Number of molecular dynamics steps between recorded frames.
+    cph_force : openmm.ConstantPHForce
+        Constant-pH force instance to query at each report interval.
+    report_dvdl : bool, optional
+        If ``True``, also record :math:`\\partial V / \\partial \\lambda` (default ``False``).
+    report_energies : bool, optional
+        If ``True``, also record ``energy_mm``, ``energy_ph``, and ``energy_dwp``
+        (default ``False``).
+    format : {'csv', 'npz'}, optional
+        Output file format. Inferred from file extension if omitted.
+    append : bool, optional
+        If ``True`` and writing CSV to an existing file, append rows instead of
+        overwriting (default ``False``).
     """
 
     def __init__(
@@ -186,7 +206,28 @@ class LambdaReporter:
 
 
 class ConstantPHSimulation:
-    """Orchestration wrapper around ``openmm.app.Simulation`` and ``ConstantPHForce``."""
+    """Orchestration wrapper around ``openmm.app.Simulation`` and ``ConstantPHForce``.
+
+    Parameters
+    ----------
+    topology : openmm.app.Topology
+        Molecular topology of the simulated system.
+    system : openmm.System
+        OpenMM system containing ``cph_force``.
+    integrator : openmm.Integrator
+        OpenMM integrator used to advance Cartesian dynamics.
+    cph_force : openmm.ConstantPHForce
+        Constant-pH force instance attached to ``system``.
+    platform : openmm.Platform, optional
+        OpenMM execution platform. Selected automatically if omitted.
+    platformProperties : dict of str to str, optional
+        Platform-specific configuration properties.
+    positions : openmm.unit.Quantity or array-like, optional
+        Initial atomic coordinates.
+    multisite_ph_tracking_states : sequence of tuple of (int, int), optional
+        ``(group_type_index, state_index)`` pairs updated whenever :meth:`set_pH`
+        is called.
+    """
 
     def __init__(
         self,
@@ -253,7 +294,13 @@ class ConstantPHSimulation:
         return float(self.cph_force.getPH())
 
     def set_pH(self, pH: float) -> None:
-        """Update simulation pH (and any pH-tracking multisite reference states)."""
+        """Update simulation pH and any pH-tracking multisite reference states.
+
+        Parameters
+        ----------
+        pH : float
+            New target solution pH.
+        """
         pH_val = float(pH)
         self.cph_force.setPH(pH_val)
         for type_idx, state_idx in self.multisite_ph_tracking_states:
@@ -262,7 +309,16 @@ class ConstantPHSimulation:
         self.cph_force.updateParametersInContext(self.context)
 
     def minimize(self, tolerance: float = 10.0, maxIterations: int = 0) -> None:
-        """Minimize Cartesian energy with lambda coordinates frozen."""
+        """Minimize Cartesian energy with :math:`\\lambda` coordinates frozen.
+
+        Parameters
+        ----------
+        tolerance : float or openmm.unit.Quantity, optional
+            Force convergence tolerance in kJ/(mol*nm) (default ``10.0``).
+        maxIterations : int, optional
+            Maximum number of minimizer iterations; ``0`` runs until converged
+            (default ``0``).
+        """
         import openmm.unit as unit
 
         prev_cal = bool(self.cph_force.isCalibrationMode())
@@ -281,7 +337,18 @@ class ConstantPHSimulation:
         freeze_lambda: bool = True,
         temperature: Optional[float] = None,
     ) -> None:
-        """Run equilibration MD steps, optionally freezing lambda coordinates."""
+        """Run equilibration steps, optionally holding :math:`\\lambda` coordinates fixed.
+
+        Parameters
+        ----------
+        steps : int
+            Number of molecular dynamics steps to run.
+        freeze_lambda : bool, optional
+            If ``True``, enable ``calibrationMode`` temporarily so :math:`\\lambda`
+            coordinates remain fixed (default ``True``).
+        temperature : float or openmm.unit.Quantity, optional
+            If provided, initialize Cartesian velocities to this temperature in K.
+        """
         if temperature is not None:
             self.context.setVelocitiesToTemperature(temperature)
 
@@ -297,7 +364,15 @@ class ConstantPHSimulation:
                 self.cph_force.updateParametersInContext(self.context)
 
     def run_production(self, steps: int, pH: Optional[float] = None) -> None:
-        """Run constant-pH production MD steps."""
+        """Run constant-pH production molecular dynamics steps.
+
+        Parameters
+        ----------
+        steps : int
+            Number of molecular dynamics steps to run.
+        pH : float, optional
+            If provided, update simulation pH before advancing dynamics.
+        """
         if pH is not None:
             self.set_pH(pH)
         if self.cph_force.isCalibrationMode():
@@ -333,7 +408,13 @@ class ConstantPHSimulation:
         )
 
     def save_checkpoint(self, path: Union[str, Path]) -> None:
-        """Save both Cartesian OpenMM checkpoint and lambda/velocity/pH state."""
+        """Save Cartesian OpenMM checkpoint and :math:`\\lambda` state to a ZIP archive.
+
+        Parameters
+        ----------
+        path : str or pathlib.Path
+            Destination ZIP file path.
+        """
         out_path = Path(path)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         chk_bytes = self.context.createCheckpoint()
@@ -348,7 +429,13 @@ class ConstantPHSimulation:
             zf.writestr("cph_state.json", json.dumps(cph_meta, indent=2))
 
     def load_checkpoint(self, path: Union[str, Path]) -> None:
-        """Restore Cartesian OpenMM checkpoint and lambda/velocity/pH state."""
+        """Restore Cartesian OpenMM checkpoint and :math:`\\lambda` state from a ZIP archive.
+
+        Parameters
+        ----------
+        path : str or pathlib.Path
+            Path to a checkpoint ZIP archive created by :meth:`save_checkpoint`.
+        """
         in_path = Path(path)
         with zipfile.ZipFile(in_path, "r") as zf:
             chk_bytes = zf.read("openmm.chk")
@@ -368,7 +455,26 @@ class ConstantPHSimulation:
         report_interval: int = 100,
         output_dir: Optional[Union[str, Path]] = None,
     ) -> Dict[float, np.ndarray]:
-        """Run a titration series across ``pH_values`` and return ``{pH: lambda_traj}``."""
+        """Run a sequential titration series across target pH values.
+
+        Parameters
+        ----------
+        pH_values : sequence of float
+            Target pH values to sample sequentially.
+        steps_per_ph : int
+            Production steps per pH value.
+        equilibration_steps_per_ph : int, optional
+            Unrecorded equilibration steps after each pH switch (default ``0``).
+        report_interval : int, optional
+            Step interval between recorded :math:`\\lambda` frames (default ``100``).
+        output_dir : str or pathlib.Path, optional
+            If provided, save per-pH ``.npy`` trajectories to this directory.
+
+        Returns
+        -------
+        dict of float to numpy.ndarray
+            Mapping from pH value to recorded :math:`\\lambda` trajectory arrays.
+        """
         if report_interval <= 0:
             raise ValueError("report_interval must be positive")
         results: Dict[float, np.ndarray] = {}

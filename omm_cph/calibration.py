@@ -1,17 +1,16 @@
-"""Thermodynamic Integration (TI) and Inverse-Boltzmann calibration for CpHMD.
+"""Thermodynamic integration (TI) and inverse Boltzmann refinement (IBR) calibration.
 
-All polynomial monomial orderings and coefficient signs match
-``gromacs-constantph/src/gromacs/applied_forces/constant_ph/constant_ph.cpp``
-and OpenMM ``ConstantPHForce``:
+All polynomial monomial orderings and coefficient signs match OpenMM
+``ConstantPHForce``:
 
-- 1D (``K = 1``):
-  ``dV^MM / dlambda = -sum_{j=0}^{d} c_j * lambda^{d - j}``
-  ``V^MM(lambda)    = -sum_{j=0}^{d} c_j * lambda^{d + 1 - j} / (d + 1 - j)``
-
-- Multisite (``K > 1``):
-  Evaluated over the ``K - 1`` independent coordinates ``(lambda_0, ..., lambda_{K-2})``
-  using monomials generated in descending total degree ``p = max_degree .. 0`` in
-  reverse-lexicographic order via ``calc_power_components()``.
+- **One-dimensional** (:math:`K = 1`):
+  :math:`\\partial V^{\\mathrm{MM}} / \\partial \\lambda = -\\sum_{j=0}^{d} c_j \\lambda^{d - j}`
+  and :math:`V^{\\mathrm{MM}}(\\lambda) = -\\sum_{j=0}^{d} c_j \\lambda^{d + 1 - j} / (d + 1 - j)`.
+- **Multisite** (:math:`K > 1`):
+  Evaluated over the :math:`K - 1` independent coordinates
+  :math:`(\\lambda_0, \\dots, \\lambda_{K-2})` using homogeneous monomials in
+  descending total degree in reverse-lexicographic order via
+  :func:`calc_power_components`.
 """
 
 from __future__ import annotations
@@ -80,9 +79,9 @@ def generate_simplex_grid(num_states: int = 3, step: float = 0.2) -> np.ndarray:
 def power_components_exponents(n_vars: int, total_power: int) -> List[Tuple[int, ...]]:
     """Return exponent tuples of homogeneous degree ``total_power`` in ``n_vars`` variables.
 
-    Matches the exact ordering of GROMACS ``calcPowerComponents``:
-    for ``i = 0 .. total_power``, assigns ``total_power - i`` to variable 0 and
-    recursively generates degree ``i`` over variables ``1 .. n_vars-1``.
+    Matches the reverse-lexicographic ordering of ``ConstantPHForce``: for
+    ``i = 0 .. total_power``, assigns ``total_power - i`` to variable 0 and
+    recursively generates degree ``i`` over variables ``1 .. n_vars - 1``.
     """
     if n_vars <= 0:
         raise ValueError(f"n_vars must be positive, got {n_vars}")
@@ -118,7 +117,7 @@ def all_monomial_exponents(n_vars: int, max_degree: int) -> List[Tuple[int, ...]
 
 
 def calc_power_components(lambdas: Sequence[float], power: int) -> List[float]:
-    """Exact Python equivalent of GROMACS ``calcPowerComponents(lambdas, power)``."""
+    """Evaluate homogeneous monomials of degree ``power`` in ``ConstantPHForce`` order."""
     n = len(lambdas)
     if n == 1:
         return [float(lambdas[0] ** power)]
@@ -138,9 +137,9 @@ def calc_power_components(lambdas: Sequence[float], power: int) -> List[float]:
 
 
 def power_components_basis(lambdas: Sequence[float], degree: int) -> np.ndarray:
-    """Evaluate the full polynomial basis for ``dV/dlambda`` in GROMACS order.
+    """Evaluate the full polynomial basis for :math:`dV / d\\lambda` in ``ConstantPHForce`` order.
 
-    Concatenates ``calc_power_components(lambdas, p)`` for ``p = degree, ..., 0``.
+    Concatenates :func:`calc_power_components` for ``p = degree, ..., 0``.
     """
     if len(lambdas) == 0:
         raise ValueError("lambdas must be non-empty")
@@ -198,24 +197,32 @@ def fit_1d_calibration_polynomial(
     degree: int = 6,
     weights: Optional[Sequence[float]] = None,
 ) -> Tuple[List[float], float, np.ndarray]:
-    """Weighted least-squares fit of 1D ``dV_elec / dlambda`` to ``dvdlCoefficients``.
+    """Fit 1D :math:`\\langle \\partial V_{\\mathrm{elec}} / \\partial \\lambda \\rangle` to polynomial coefficients.
 
-    Fits ``sum_{j=0}^{degree} c_j * lambda^{degree - j} ≈ mean_dvdl`` so that
-    ``ConstantPHForce`` applies ``dV^MM / dlambda = -sum c_j * lambda^{degree - j}``
-    to flatten the reference environmental free-energy profile.
+    Fits :math:`\\sum_{j=0}^{d} c_j \\lambda^{d - j} \\approx \\langle \\partial V_{\\mathrm{elec}} / \\partial \\lambda \\rangle`
+    so ``ConstantPHForce`` applies :math:`dV^{\\mathrm{MM}} / d\\lambda = -\\sum_j c_j \\lambda^{d - j}`
+    to flatten the model compound free-energy profile.
 
-    Args:
-        lambda_values: Sampled ``lambda`` coordinates.
-        mean_dvdl: Ensemble-averaged ``<dV_elec / dlambda>`` at each point (kJ/mol).
-        degree: Polynomial degree for ``dV / dlambda`` (default 6).
-        weights: Optional non-negative sample weights (e.g., ``1 / stderr**2``).
+    Parameters
+    ----------
+    lambda_values : sequence of float
+        Sampled :math:`\\lambda` coordinates.
+    mean_dvdl : sequence of float
+        Ensemble-averaged :math:`\\langle \\partial V_{\\mathrm{elec}} / \\partial \\lambda \\rangle`
+        in kJ/mol.
+    degree : int, optional
+        Polynomial degree for :math:`dV / d\\lambda` (default ``6``).
+    weights : sequence of float, optional
+        Non-negative sample weights (for example, ``1 / stderr**2``).
 
-    Returns:
-        Tuple ``(dvdl_coefficients, fit_rmsd, delta_g_profile)`` where:
-        - ``dvdl_coefficients`` is a descending-order list of length ``degree + 1``,
-        - ``fit_rmsd`` is the unweighted residual RMSD (kJ/mol),
-        - ``delta_g_profile`` is ``Delta G_elec(lambda) = -V^MM(lambda)`` evaluated
-          at ``lambda_values`` relative to ``lambda = 0``.
+    Returns
+    -------
+    tuple of (list of float, float, numpy.ndarray)
+        ``(dvdl_coefficients, fit_rmsd, delta_g_profile)``, where
+        ``dvdl_coefficients`` is ordered from highest degree to 0, ``fit_rmsd``
+        is the unweighted residual RMSD in kJ/mol, and ``delta_g_profile`` is
+        :math:`\\Delta G_{\\mathrm{elec}}(\\lambda) = -V^{\\mathrm{MM}}(\\lambda)`
+        relative to :math:`\\lambda = 0`.
     """
     x = np.asarray(lambda_values, dtype=np.float64)
     y = np.asarray(mean_dvdl, dtype=np.float64)
@@ -257,28 +264,30 @@ def fit_multisite_calibration_polynomial(
     max_degree: int = 6,
     weights: Optional[np.ndarray] = None,
 ) -> MultisiteCalibrationResult:
-    """Fit a single conservative scalar polynomial ``W(lambda_0, ..., lambda_{K-2})``
-    simultaneously to all simplex-projected derivatives.
+    """Fit a conservative scalar polynomial :math:`W(\\lambda_0, \\dots, \\lambda_{K-2})` to multisite derivatives.
 
-    For a K-state multisite residue with simplex constraint ``sum_{k=0}^{K-1} lambda_k = 1``,
-    ``ConstantPHForce`` evaluates ``V^MM`` in the ``K - 1`` independent coordinates
-    ``(lambda_0, ..., lambda_{K-2})``, with ``dvdlCoefficients`` for state ``K - 1``
-    equal to zeros. Along the simplex tangent ``e_k - e_{K-1}``:
-    ``dW / dlambda_k ≈ d_k - d_{K-1}``, where ``d_m = <dV_elec / dlambda_m>``.
+    For a K-state multisite residue constrained to :math:`\\sum_{k=0}^{K-1} \\lambda_k = 1`,
+    ``ConstantPHForce`` evaluates :math:`V^{\\mathrm{MM}}` in the ``K - 1`` independent
+    coordinates, with state ``K - 1`` coefficients set to zero.
 
-    Args:
-        lambda_grid: Grid of shape ``(N, num_states)`` on the simplex (or ``(N, num_states - 1)``).
-        mean_dvdl_per_coord: Either shape ``(N, num_states)`` containing raw
-            ``<dV_elec / dlambda_m>`` for all K coordinates, or shape ``(N, num_states - 1)``
-            containing already-projected derivatives ``<dV/dlambda_k - dV/dlambda_{K-1}>``.
-        num_states: Total number of states K (e.g., 3 for HIS).
-        max_degree: Maximum polynomial degree of ``dV / dlambda`` (so the scalar
-            potential has total degree ``max_degree + 1``).
-        weights: Optional weights of shape ``(N,)`` or ``(N, num_states - 1)``.
+    Parameters
+    ----------
+    lambda_grid : numpy.ndarray
+        Grid of shape ``(N, num_states)`` on the simplex or ``(N, num_states - 1)``.
+    mean_dvdl_per_coord : numpy.ndarray
+        Shape ``(N, num_states)`` raw derivatives or shape ``(N, num_states - 1)``
+        simplex-projected derivatives.
+    num_states : int, optional
+        Total number of coupled states ``K`` (default ``3``).
+    max_degree : int, optional
+        Maximum polynomial degree of :math:`dV / d\\lambda` (default ``6``).
+    weights : numpy.ndarray, optional
+        Sample weights of shape ``(N,)`` or ``(N, num_states - 1)``.
 
-    Returns:
-        ``MultisiteCalibrationResult`` containing per-state ``dvdlCoefficients`` lists
-        ready for ``ConstantPHForce.setGroupTypeStateParameters``.
+    Returns
+    -------
+    MultisiteCalibrationResult
+        Per-state ``dvdl_coefficients`` lists, fit RMSD, and scalar potential terms.
     """
     if num_states < 2:
         raise ValueError(f"Multisite fitting requires num_states >= 2, got {num_states}")
@@ -535,25 +544,43 @@ def run_ti_calibration_multisite(
     buffer_lambda_at_zero: Optional[float] = None,
     include_buffer_residual: bool = True,
 ) -> MultisiteCalibrationResult:
-    """Run fixed-lambda TI windows on a K-state simplex grid and fit conservative ``V^MM``.
+    """Run fixed-lambda TI windows on a K-state simplex grid and fit conservative :math:`V^{\\mathrm{MM}}`.
 
-    Args:
-        create_context_fn: Callable receiving a 1D ndarray of shape ``(K,)`` on the simplex
-            and returning a Simulation, ``(Context, Integrator)`` tuple, or Context.
-        cph_force: OpenMM ``ConstantPHForce`` instance.
-        lambda_grid: Array of shape ``(N, K)`` with rows summing to 1.0.
-        equilibration_steps: Equilibration steps per simplex point.
-        production_steps: Production steps per simplex point.
-        sample_interval: Steps between ``dvdl`` samples.
-        max_degree: Maximum degree of ``dV / dlambda`` polynomial (default 5).
-        n_blocks: Number of blocks for standard-error estimation.
-        coord_offset: First lambda coordinate index of this multisite residue.
-        buffer_coord_index: Optional lambda coordinate index of a collective ``BUF`` site.
-        buffer_coupling_slopes: Sequence of length ``K`` giving ``d(lambda_buf)/d(lambda_k)``
-            (i.e. ``-Delta Q_k / (M * Delta q_buf)``).
-        buffer_lambda_at_zero: ``lambda_buf`` when ``sum_k Q_k lambda_k == 0``.
-        include_buffer_residual: When True and ``buffer_coord_index`` is set, adds
-            ``slope_k * (dvdl_elec[buf] + dvdl_mm[buf])`` to each coordinate's derivative.
+    Parameters
+    ----------
+    create_context_fn : callable
+        Callable receiving a 1D simplex coordinate array of shape ``(K,)`` and
+        returning a ``Simulation``, ``(Context, Integrator)`` tuple, or ``Context``.
+    cph_force : openmm.ConstantPHForce
+        Constant-pH force instance.
+    lambda_grid : numpy.ndarray
+        Array of shape ``(N, K)`` with rows summing to ``1.0``.
+    equilibration_steps : int, optional
+        Equilibration steps per simplex point (default ``5000``).
+    production_steps : int, optional
+        Production steps per simplex point (default ``25000``).
+    sample_interval : int, optional
+        Steps between ``dvdl`` samples (default ``50``).
+    max_degree : int, optional
+        Maximum degree of :math:`dV / d\\lambda` polynomial (default ``5``).
+    n_blocks : int, optional
+        Number of blocks for standard-error estimation (default ``5``).
+    coord_offset : int, optional
+        First :math:`\\lambda` coordinate index of this multisite residue (default ``0``).
+    buffer_coord_index : int, optional
+        Coordinate index of a collective ``BUF`` site.
+    buffer_coupling_slopes : sequence of float, optional
+        Length-``K`` sequence giving :math:`d\\lambda_{\\mathrm{buf}} / d\\lambda_k`.
+    buffer_lambda_at_zero : float, optional
+        Buffer coordinate value when solute net charge is zero.
+    include_buffer_residual : bool, optional
+        If ``True`` and ``buffer_coord_index`` is set, include the constrained
+        buffer residual in each coordinate derivative (default ``True``).
+
+    Returns
+    -------
+    MultisiteCalibrationResult
+        Fitted per-state polynomial coefficients and diagnostics.
     """
     if sample_interval <= 0:
         raise ValueError("sample_interval must be positive")
@@ -646,16 +673,40 @@ def inverse_boltzmann_refinement_1d(
     min_counts: int = 5,
     subtract_dwp_walls: bool = False,
 ) -> Tuple[List[float], float]:
-    """Refine 1D ``dvdlCoefficients`` via Inverse-Boltzmann iteration.
+    """Refine 1D ``dvdl_coefficients`` via inverse Boltzmann iteration.
 
     Given ``lambda_samples`` from a free-lambda (``barrier = 0``) simulation at
-    ``pH = ref_pKa``, computes the residual PMF ``Delta V(lambda) = -k_B T ln P(lambda)``,
-    fits a weighted polynomial of degree ``degree + 1`` to ``Delta V``, differentiates it
-    to obtain ``Delta c``, and updates:
-    ``c_new = c_curr + damping * Delta c``.
+    :math:`\\mathrm{pH} = \\mathrm{p}K_a^{\\mathrm{ref}}`, computes the residual
+    potential of mean force (PMF) :math:`\\Delta V(\\lambda) = -k_B T \\ln P(\\lambda)`,
+    fits a weighted polynomial of degree ``degree + 1``, differentiates it to
+    obtain :math:`\\Delta c`, and returns ``c_curr + damping * Delta c``.
 
-    Returns:
-        ``(updated_coefficients, flatness_error_kj)`` where ``flatness_error_kj``
+    Parameters
+    ----------
+    lambda_samples : sequence of float
+        Sampled :math:`\\lambda` values from a free-lambda trajectory.
+    temperature : float
+        Simulation temperature in K.
+    current_coeffs : sequence of float
+        Current descending-order ``dvdl_coefficients``.
+    degree : int, optional
+        Polynomial degree for :math:`dV / d\\lambda` (default ``6``).
+    n_bins : int, optional
+        Number of histogram bins (default ``50``).
+    damping : float, optional
+        Update damping factor in ``(0, 1]`` (default ``0.5``).
+    lambda_range : tuple of (float, float), optional
+        Histogram range (default ``(-0.05, 1.05)``).
+    min_counts : int, optional
+        Minimum bin count required for fitting (default ``5``).
+    subtract_dwp_walls : bool, optional
+        If ``True``, subtract outer error-function wall energy from the PMF
+        before fitting (default ``False``).
+
+    Returns
+    -------
+    tuple of (list of float, float)
+        ``(updated_coefficients, flatness_error_kj)``, where ``flatness_error_kj``
         is ``max(Delta V) - min(Delta V)`` over populated bins in kJ/mol.
     """
     if temperature <= 0:

@@ -481,28 +481,38 @@ def build_capped_amino_acid(
 ) -> Tuple[object, object, object]:
     """Build a solvated capped L-amino acid model compound for CHARMM36m or Amber ff14SB.
 
-    Args:
-        residue_name: Titratable residue name (``ASP``, ``GLU``, ``HIS``,
-            ``LYS``, ``TYR``, or ``CYS``; aliases like ``ASPP``/``ASH``/``HSP``/``HIP`` accepted).
-        cap: C-terminal capping group. For ``charmm36m``: ``"CT3"`` (default; ``"NME"``
-            mapped to ``"CT3"``) or ``"CT2"`` (``"NH2"``/``"NHE"`` mapped to ``"CT2"``).
-            For ``amber14sb``: ``"NME"`` (default; ``"CT3"`` mapped to ``"NME"``) or
-            ``"NHE"`` (``"CT2"``/``"NH2"`` mapped to ``"NHE"``).
-        box_nm: Cubic periodic water box edge length in nm (default ``3.2`` nm).
-        nonbonded_cutoff_nm: PME/LJ cutoff distance in nm (default ``1.2`` for
-            ``charmm36m``, ``1.0`` for ``amber14sb``).
-        switch_distance_nm: LJ switching distance in nm (default ``1.0`` for
-            ``charmm36m``, ``None`` for ``amber14sb``; pass ``None`` explicitly
-            to disable switching).
-        ewald_error_tolerance: PME Ewald error tolerance (default ``5e-4``).
-        ionic_strength_molar: Optional NaCl ionic strength in mol/L (default ``0.0``).
-        water_model: OpenMM ``Modeller.addSolvent`` water model (default ``"tip3p"``).
-        forcefield_files: Optional override for OpenMM ForceField XML files.
-        forcefield: Preset force-field convention: ``"charmm36m"`` (default) or
-            ``"amber14sb"``.
+    Parameters
+    ----------
+    residue_name : str
+        Titratable residue name (``ASP``, ``GLU``, ``HIS``, ``LYS``, ``TYR``, or
+        ``CYS``; common aliases such as ``ASPP``, ``ASH``, ``HSP``, and ``HIP``
+        are accepted).
+    cap : str, optional
+        C-terminal capping group. For ``"charmm36m"``, ``"CT3"`` (default) or
+        ``"CT2"``. For ``"amber14sb"``, ``"NME"`` (default) or ``"NHE"``.
+    box_nm : float, optional
+        Cubic periodic water box edge length in nm (default ``3.2``).
+    nonbonded_cutoff_nm : float, optional
+        Particle mesh Ewald (PME) and Lennard-Jones cutoff distance in nm
+        (default ``1.2`` for ``"charmm36m"``, ``1.0`` for ``"amber14sb"``).
+    switch_distance_nm : float or None, optional
+        Lennard-Jones switching distance in nm (default ``1.0`` for
+        ``"charmm36m"``, ``None`` for ``"amber14sb"``).
+    ewald_error_tolerance : float, optional
+        PME error tolerance (default ``5e-4``).
+    ionic_strength_molar : float, optional
+        Optional NaCl ionic strength in mol/L (default ``0.0``).
+    water_model : str, optional
+        OpenMM ``Modeller.addSolvent`` water model (default ``"tip3p"``).
+    forcefield_files : sequence of str, optional
+        Override list of OpenMM ForceField XML files.
+    forcefield : {'charmm36m', 'amber14sb'}, optional
+        Preset force-field convention (default ``"charmm36m"``).
 
-    Returns:
-        Tuple ``(modeller, system, nonbonded_force)`` ready for ``ConstantPHBuilder``.
+    Returns
+    -------
+    tuple of (openmm.app.Modeller, openmm.System, openmm.NonbondedForce)
+        Solvated model compound ready for :class:`~omm_cph.builder.ConstantPHBuilder`.
     """
     import openmm
     import openmm.app as app
@@ -629,7 +639,31 @@ def build_buffer_calibration_box(
     forcefield_files: Optional[Sequence[str]] = None,
     forcefield: str = "charmm36m",
 ) -> Tuple[object, object, object]:
-    """Build a pure TIP3P water box ready for ``BUF`` calibration."""
+    """Build a pure water box ready for proton-buffer (``BUF``) calibration.
+
+    Parameters
+    ----------
+    box_nm : float, optional
+        Cubic periodic water box edge length in nm (default ``3.2``).
+    nonbonded_cutoff_nm : float, optional
+        Nonbonded cutoff distance in nm (default ``1.2`` for ``"charmm36m"``,
+        ``1.0`` for ``"amber14sb"``).
+    switch_distance_nm : float or None, optional
+        Lennard-Jones switching distance in nm.
+    ewald_error_tolerance : float, optional
+        PME error tolerance (default ``5e-4``).
+    water_model : str, optional
+        OpenMM water model name (default ``"tip3p"``).
+    forcefield_files : sequence of str, optional
+        Override list of OpenMM ForceField XML files.
+    forcefield : {'charmm36m', 'amber14sb'}, optional
+        Preset force-field convention (default ``"charmm36m"``).
+
+    Returns
+    -------
+    tuple of (openmm.app.Modeller, openmm.System, openmm.NonbondedForce)
+        Solvated pure water box ready for ``BUF`` calibration.
+    """
     import openmm
     import openmm.app as app
     import openmm.unit as unit
@@ -680,6 +714,38 @@ def build_solvated_solute_box(
 
     Provide either ``solute_path`` (PDB or PDBx/mmCIF) or both ``topology`` and
     ``positions``—not both.
+
+    Parameters
+    ----------
+    forcefield_files : sequence of str
+        OpenMM ForceField XML files describing the solute and solvent.
+    solute_path : str or pathlib.Path, optional
+        Path to a protonated PDB or mmCIF structure file.
+    topology : openmm.app.Topology, optional
+        In-memory solute topology (must be paired with ``positions``).
+    positions : openmm.unit.Quantity, optional
+        In-memory solute coordinates (must be paired with ``topology``).
+    box_nm : float, optional
+        Cubic periodic box edge length in nm (default ``3.2``).
+    padding_nm : float, optional
+        Alternative solvent padding distance in nm.
+    nonbonded_cutoff_nm : float, optional
+        Nonbonded cutoff distance in nm (default ``1.0``).
+    switch_distance_nm : float or None, optional
+        Optional Lennard-Jones switching distance in nm.
+    ewald_error_tolerance : float, optional
+        PME error tolerance (default ``5e-4``).
+    ionic_strength_molar : float, optional
+        Optional NaCl ionic strength in mol/L (default ``0.0``).
+    water_model : str, optional
+        OpenMM water model name (default ``"tip3p"``).
+    vacuum_minimize_iterations : int, optional
+        Number of vacuum minimization iterations before solvation (default ``500``).
+
+    Returns
+    -------
+    tuple of (openmm.app.Modeller, openmm.System, openmm.NonbondedForce)
+        Solvated solute box ready for :class:`~omm_cph.builder.ConstantPHBuilder`.
     """
     import openmm
     import openmm.app as app

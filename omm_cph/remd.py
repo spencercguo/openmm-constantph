@@ -1,10 +1,11 @@
-"""Exact pH Replica-Exchange Molecular Dynamics (pH-REMD) for ``ConstantPHForce``.
+"""Exact pH replica-exchange molecular dynamics (pH-REMD) for ``ConstantPHForce``.
 
-Implements Hamiltonian replica exchange along a ladder of pH states
-``pH_0 < pH_1 < ... < pH_{R-1}`` using the exact continuous lambda-dynamics
-``V^pH(lambda; pH)`` chemical potential (Aho et al., JCTC 2022). Because only
-``V^pH`` depends on simulation pH, exchange probabilities are evaluated directly
-from each replica's ``lambda`` vector without recomputing Cartesian electrostatics.
+Implements Hamiltonian replica exchange along a ladder of pH states using the
+continuous :math:`\\lambda`-dynamics chemical potential
+:math:`V^{\\mathrm{pH}}(\\boldsymbol{\\lambda}; \\mathrm{pH})`. Because only
+:math:`V^{\\mathrm{pH}}` depends on pH, exchange probabilities are evaluated
+directly from each replica's :math:`\\lambda` vector without recomputing
+Cartesian electrostatics.
 """
 
 from __future__ import annotations
@@ -21,7 +22,21 @@ from .calibration import BOLTZ_KJ_MOL_K
 
 @dataclass
 class CoordPHSpec:
-    """Parameters needed to evaluate ``V^pH(lambda_c; pH)`` for one lambda coordinate."""
+    """Parameters required to evaluate :math:`V^{\\mathrm{pH}}(\\lambda_c; \\mathrm{pH})` for one coordinate.
+
+    Attributes
+    ----------
+    coord_index : int
+        Index of the coordinate in the flattened :math:`\\lambda` vector.
+    ref_pka : float or None
+        Reference :math:`\\mathrm{p}K_a`, or ``None`` for pH-tracking states and buffers.
+    st : float
+        Double-well steepness parameter :math:`s_t`.
+    a : float
+        Double-well width parameter :math:`a`.
+    is_buffer : bool
+        Whether the coordinate belongs to a collective buffer site.
+    """
 
     coord_index: int
     ref_pka: Optional[float]
@@ -32,7 +47,22 @@ class CoordPHSpec:
 
 @dataclass
 class PHREMDResult:
-    """Outputs and exchange diagnostics from a pH-REMD simulation."""
+    """Outputs and exchange diagnostics from a pH-REMD simulation.
+
+    Attributes
+    ----------
+    pH_values : numpy.ndarray
+        Target pH ladder, shape ``(R,)``.
+    trajectories_by_ph : dict of float to numpy.ndarray
+        Demultiplexed :math:`\\lambda` trajectories keyed by pH value.
+    replica_ph_history : numpy.ndarray
+        Assigned pH-state index for each replica at every production cycle,
+        shape ``(n_cycles, R)``.
+    pair_attempts : numpy.ndarray
+        Number of swap attempts for each adjacent pH pair, shape ``(R - 1,)``.
+    pair_accepts : numpy.ndarray
+        Number of accepted swaps for each adjacent pH pair, shape ``(R - 1,)``.
+    """
 
     pH_values: np.ndarray
     trajectories_by_ph: Dict[float, np.ndarray]
@@ -60,7 +90,30 @@ def evaluate_ph_potential_coord(
     st: float,
     a: float,
 ) -> float:
-    """Evaluate single-coordinate ``V^pH(x; pH)`` in kJ/mol, matching ``ConstantPHMath::pHPotential``."""
+    """Evaluate single-coordinate :math:`V^{\\mathrm{pH}}(x; \\mathrm{pH})` in kJ/mol.
+
+    Matches ``ConstantPHMath::pHPotential`` in the OpenMM C++ core.
+
+    Parameters
+    ----------
+    x : float
+        Current :math:`\\lambda` coordinate value.
+    pH : float
+        Target solution pH.
+    ref_pka : float or None
+        Reference :math:`\\mathrm{p}K_a`. Returns ``0.0`` when ``None``.
+    temperature : float
+        Reference temperature in K.
+    st : float
+        Double-well steepness parameter :math:`s_t`.
+    a : float
+        Double-well width parameter :math:`a`.
+
+    Returns
+    -------
+    float
+        Chemical potential energy in kJ/mol.
+    """
     if ref_pka is None:
         return 0.0
     exp_arg = (
@@ -82,7 +135,24 @@ def evaluate_ph_potential(
     coord_specs: Sequence[CoordPHSpec],
     temperature: float,
 ) -> float:
-    """Evaluate total ``V^pH(lambdas; pH)`` in kJ/mol summed across all coordinates."""
+    """Evaluate total :math:`V^{\\mathrm{pH}}(\\boldsymbol{\\lambda}; \\mathrm{pH})` in kJ/mol.
+
+    Parameters
+    ----------
+    lambdas : sequence of float
+        Full vector of :math:`\\lambda` coordinates.
+    pH : float
+        Target solution pH.
+    coord_specs : sequence of CoordPHSpec
+        Per-coordinate metadata from :func:`extract_coord_ph_specs`.
+    temperature : float
+        Reference temperature in K.
+
+    Returns
+    -------
+    float
+        Total pH chemical potential energy in kJ/mol.
+    """
     total = 0.0
     for spec in coord_specs:
         if spec.is_buffer or spec.ref_pka is None:
@@ -102,7 +172,21 @@ def extract_coord_ph_specs(
     cph_force: Any,
     ph_tracking_states: Optional[Sequence[Tuple[int, int]]] = None,
 ) -> List[CoordPHSpec]:
-    """Extract per-coordinate ``CoordPHSpec`` metadata from an OpenMM ``ConstantPHForce``."""
+    """Extract per-coordinate pH potential metadata from an OpenMM ``ConstantPHForce``.
+
+    Parameters
+    ----------
+    cph_force : openmm.ConstantPHForce
+        Configured constant-pH force instance.
+    ph_tracking_states : sequence of tuple of (int, int), optional
+        ``(group_type_index, state_index)`` pairs for multisite reference states
+        whose reference :math:`\\mathrm{p}K_a` tracks simulation pH.
+
+    Returns
+    -------
+    list of CoordPHSpec
+        Per-coordinate specifications aligned with ``cph_force.getLambdas()``.
+    """
     import openmm
 
     tracking_set = set(ph_tracking_states or ())
@@ -161,6 +245,22 @@ class PHReplicaExchange:
         coord_specs: Optional[Sequence[CoordPHSpec]] = None,
         seed: int = 0,
     ) -> None:
+        """Create a pH replica-exchange coordinator.
+
+        Parameters
+        ----------
+        replicas : sequence of ConstantPHSimulation
+            Independent constant-pH simulations (at least two).
+        pH_values : sequence of float
+            Target pH ladder with the same length as ``replicas``.
+        temperature : float, optional
+            Simulation temperature in K (default ``300.0``).
+        coord_specs : sequence of CoordPHSpec, optional
+            Pre-extracted coordinate metadata. Extracted from ``replicas[0]``
+            if omitted.
+        seed : int, optional
+            Random number generator seed for Metropolis swap decisions (default ``0``).
+        """
         if len(replicas) < 2:
             raise ValueError("pH-REMD requires at least 2 replicas")
         if len(replicas) != len(pH_values):
@@ -248,17 +348,29 @@ class PHReplicaExchange:
         progress_interval: int = 0,
         save_interval: int = 0,
     ) -> PHREMDResult:
-        """Run ``equilibration_cycles + n_cycles`` exchange cycles and return demultiplexed trajectories.
+        """Run equilibration and production exchange cycles and return demultiplexed trajectories.
 
-        Args:
-            n_cycles: Production exchange cycles.
-            steps_per_cycle: MD steps per replica per cycle.
-            equilibration_cycles: Unrecorded equilibration cycles before production.
-            output_dir: Optional directory where demultiplexed ``.npy`` trajectories
-                and ``remd_diagnostics.npz`` are written.
-            progress_interval: If > 0, print progress every ``progress_interval`` cycles.
-            save_interval: If > 0 and ``output_dir`` is set, periodically flush
-                partial trajectories and diagnostics every ``save_interval`` production cycles.
+        Parameters
+        ----------
+        n_cycles : int
+            Number of production exchange cycles.
+        steps_per_cycle : int, optional
+            Molecular dynamics steps executed per replica per cycle (default ``500``).
+        equilibration_cycles : int, optional
+            Unrecorded equilibration cycles run before production (default ``0``).
+        output_dir : str or pathlib.Path, optional
+            Directory where demultiplexed ``.npy`` trajectories and
+            ``remd_diagnostics.npz`` are written.
+        progress_interval : int, optional
+            If positive, print progress every ``progress_interval`` cycles.
+        save_interval : int, optional
+            If positive and ``output_dir`` is set, flush partial trajectories
+            and diagnostics every ``save_interval`` production cycles.
+
+        Returns
+        -------
+        PHREMDResult
+            Demultiplexed trajectories, replica pH history, and acceptance counts.
         """
         if n_cycles <= 0:
             raise ValueError(f"n_cycles must be positive, got {n_cycles}")

@@ -1,9 +1,9 @@
-"""Constant-pH parameter library and CHARMM36m titratable residue definitions.
+"""Constant-pH parameter library and built-in titratable residue definitions.
 
-Implements data structures and built-in parameters following:
-- Aho et al., JCTC 2022 (scalable lambda-dynamics CpHMD)
-- Buslaev et al., JCTC 2022 (CHARMM36m constant-pH force field & BUF LJ params)
-- Jansen et al., JCIM 2024 (phbuilder workflow conventions)
+Provides data structures and force-field parameter libraries for continuous
+constant-pH molecular dynamics (CpHMD), following Aho et al. (*J. Chem. Theory
+Comput.* 2022), Buslaev et al. (*J. Chem. Theory Comput.* 2022), and Jansen et
+al. (*J. Chem. Inf. Model.* 2024).
 """
 
 from __future__ import annotations
@@ -18,22 +18,27 @@ from typing import Any, Dict, List, Optional, Sequence, Union
 class TitratableStateSpec:
     """Specification of a single protonation state within a titratable residue type.
 
-    For 2-state residues (single lambda coordinate), one ``TitratableStateSpec``
-    represents state 1 (deprotonated, ``lambda = 1``), while state 0 (protonated,
-    ``lambda = 0``) is stored in ``TitratableResidueType.state0_charges``.
+    For two-state residues (single :math:`\\lambda` coordinate), one
+    ``TitratableStateSpec`` represents state 1 (deprotonated, ``lambda = 1``),
+    while state 0 (protonated, ``lambda = 0``) is stored in
+    ``TitratableResidueType.state0_charges``. For K-state multisite residues
+    (such as three-state histidine with ``HSP``, ``HSD``, and ``HSE``),
+    ``TitratableResidueType.states`` holds ``K`` entries corresponding to
+    ``lambda_0, ..., lambda_{K-1}``.
 
-    For K-state multisite residues (e.g., 3-state HIS with HSP, HSD, HSE),
-    ``TitratableResidueType.states`` holds K ``TitratableStateSpec`` entries
-    corresponding to ``lambda_0, ..., lambda_{K-1}``.
-
-    Attributes:
-        name: Human-readable state identifier (e.g. ``"ASP_deprot"``, ``"HSP"``).
-        charges: Mapping from atom name to partial charge (elementary charge ``e``).
-        reference_pka: Model compound reference pKa. For the reference state of a
-            multisite residue (e.g. ``HSP``), ``None`` indicates that
-            ``referencePka`` should track the simulation ``pH``.
-        dvdl_coefficients: Descending-order polynomial coefficients for
-            ``dV^MM / dlambda_k`` (kJ/mol).
+    Attributes
+    ----------
+    name : str
+        Human-readable state identifier (for example, ``"ASP_deprot"`` or ``"HSP"``).
+    charges : dict of str to float
+        Mapping from atom name to partial charge in elementary charge ``e``.
+    reference_pka : float or None
+        Model-compound reference :math:`\\mathrm{p}K_a`. For the reference state
+        of a multisite residue, ``None`` indicates that ``referencePka`` tracks
+        the simulation pH.
+    dvdl_coefficients : list of float
+        Descending-order polynomial coefficients for
+        :math:`dV^{\\mathrm{MM}} / d\\lambda_k` in kJ/mol.
     """
 
     name: str
@@ -55,17 +60,25 @@ class TitratableStateSpec:
 class TitratableResidueType:
     """Parameter definition for a chemical titratable residue type.
 
-    Attributes:
-        name: Canonical group-type name (e.g. ``"ASP"``, ``"GLU"``, ``"HIS"``).
-        atom_names: Ordered list of titratable atom names in the residue.
-        state0_charges: Partial charges for ``state0`` (protonated state for
-            2-state residues; common zero baseline for multisite residues).
-        states: List of ``TitratableStateSpec`` objects (length 1 for 2-state,
-            length K >= 2 for K-state multisite).
-        residue_names: Topology residue name aliases mapped to this group type.
-        default_barrier: Default double-well barrier height in kJ/mol.
-        calibrated: True if ``dvdl_coefficients`` have been calibrated for the
-            target force field, water model, and electrostatic settings.
+    Attributes
+    ----------
+    name : str
+        Canonical group-type name (for example, ``"ASP"``, ``"GLU"``, or ``"HIS"``).
+    atom_names : list of str
+        Ordered list of titratable atom names in the residue.
+    state0_charges : dict of str to float
+        Partial charges for ``state0`` (protonated state for two-state residues;
+        common zero baseline for multisite residues).
+    states : list of TitratableStateSpec
+        Protonation state specifications (length 1 for two-state, length ``K >= 2``
+        for K-state multisite).
+    residue_names : list of str
+        Topology residue name aliases mapped to this group type.
+    default_barrier : float
+        Default double-well barrier height in kJ/mol.
+    calibrated : bool
+        ``True`` if ``dvdl_coefficients`` have been calibrated for the target
+        force field, water model, and electrostatic settings.
     """
 
     name: str
@@ -130,13 +143,14 @@ class TitratableResidueType:
 class BufferSpec:
     """Parameters for the charge-neutralizing proton buffer particle (``BUF``).
 
-    Matches Buslaev et al. (JCTC 2022):
+    Follows Buslaev et al. (*J. Chem. Theory Comput.* 2022):
+
     - Mass: ``12.011`` u
     - Charge range: ``[-0.5, +0.5]`` e
     - Purely repulsive C12 interaction with non-water atoms (C6 = 0)
-    - Explicit TIP3P water LJ interactions:
-      ``BUF-OT``: ``sigma = 0.28253`` nm, ``epsilon = 1.59548`` kJ/mol
-      ``BUF-HT``: ``sigma = 0.145`` nm, ``epsilon = 0.400`` kJ/mol
+    - Explicit TIP3P water Lennard-Jones interactions:
+      ``BUF-OT`` (``sigma = 0.28253`` nm, ``epsilon = 1.59548`` kJ/mol) and
+      ``BUF-HT`` (``sigma = 0.145`` nm, ``epsilon = 0.400`` kJ/mol)
     """
 
     name: str = "BUF"
@@ -225,24 +239,21 @@ class ParameterLibrary:
 
 
 def default_charmm36m_library() -> ParameterLibrary:
-    """Build the built-in CHARMM36m constant-pH parameter library.
+    """Build the built-in uncalibrated CHARMM36m constant-pH parameter library.
 
-    Includes:
-    - ``ASP`` (2-state, pKa=3.65, ΔQ = 0 -> -1 e; CHARMM36 ASPP/ASP charges)
-    - ``GLU`` (2-state, pKa=4.25, ΔQ = 0 -> -1 e; CHARMM36 GLUP/GLU charges)
-    - ``HIS`` (3-state multisite HSP/HSD/HSE, pKa=[None, 6.92, 6.53], Q=[+1, 0, 0] e)
-    - ``LYS`` (2-state, pKa=10.4, ΔQ = +1 -> 0 e; CHARMM36 LYS/LSN charges)
-    - ``TYR`` (2-state, pKa=9.8, ΔQ = 0 -> -1 e; CHARMM36 TYR / CGenFF-derived phenolate)
-    - ``CYS`` (2-state, pKa=8.55, ΔQ = 0 -> -1 e; CHARMM36 CYS/CYSD charges)
-    - ``BUF`` (Buslaev et al. 2022 proton buffer)
+    Includes ``ASP``, ``GLU``, three-state ``HIS``, ``LYS``, ``TYR``, ``CYS``,
+    and the ``BUF`` proton buffer.
 
-    Note:
-        Default ``dvdl_coefficients`` for ``ASP`` and ``GLU`` are reference values
-        from ``gromacs-constantph`` (``cardiatoxinV_constant_ph_input.dat``);
-        ``HIS``, ``LYS``, ``TYR``, and ``CYS`` ship with uncalibrated ``[0.0]``
-        placeholders. Always calibrate for your exact OpenMM force field, water
-        model, and electrostatic settings using ``omm_cph.calibration`` and persist
-        via ``save_parameter_library()``.
+    Returns
+    -------
+    ParameterLibrary
+        Uncalibrated CHARMM36m charge templates (``calibrated=False``).
+
+    Notes
+    -----
+    For production simulations with CHARMM36m + TIP3P, use
+    :func:`calibrated_charmm36m_library`, or calibrate custom settings with
+    :mod:`omm_cph.calibration`.
     """
     asp = TitratableResidueType(
         name="ASP",
@@ -756,7 +767,15 @@ def default_amber14sb_library() -> ParameterLibrary:
 
 
 def save_parameter_library(library: ParameterLibrary, path: Union[str, Path]) -> None:
-    """Save a ``ParameterLibrary`` to a JSON file."""
+    """Save a :class:`ParameterLibrary` to a JSON file.
+
+    Parameters
+    ----------
+    library : ParameterLibrary
+        Parameter library to serialize.
+    path : str or pathlib.Path
+        Destination JSON file path.
+    """
     out_path = Path(path)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     with out_path.open("w", encoding="utf-8") as fh:
@@ -765,7 +784,18 @@ def save_parameter_library(library: ParameterLibrary, path: Union[str, Path]) ->
 
 
 def load_parameter_library(path: Union[str, Path]) -> ParameterLibrary:
-    """Load a ``ParameterLibrary`` from a JSON file."""
+    """Load a :class:`ParameterLibrary` from a JSON file.
+
+    Parameters
+    ----------
+    path : str or pathlib.Path
+        Path to a JSON parameter library file.
+
+    Returns
+    -------
+    ParameterLibrary
+        Deserialized parameter library.
+    """
     in_path = Path(path)
     with in_path.open("r", encoding="utf-8") as fh:
         data = json.load(fh)
@@ -777,7 +807,16 @@ def calibrated_charmm36m_library(
 ) -> ParameterLibrary:
     """Load the calibrated OpenMM CHARMM36m + TIP3P parameter library.
 
-    Defaults to the bundled ``omm_cph/data/charmm36m_tip3p_calibrated.json`` file.
+    Parameters
+    ----------
+    path : str or pathlib.Path, optional
+        Custom JSON file path. Defaults to the bundled
+        ``omm_cph/data/charmm36m_tip3p_calibrated.json`` library.
+
+    Returns
+    -------
+    ParameterLibrary
+        Calibrated CHARMM36m + TIP3P parameter library.
     """
     lib_path = (
         Path(path)
@@ -797,7 +836,16 @@ def calibrated_amber14sb_library(
 ) -> ParameterLibrary:
     """Load the calibrated OpenMM Amber ff14SB + TIP3P parameter library.
 
-    Defaults to the bundled ``omm_cph/data/amber14sb_tip3p_calibrated.json`` file.
+    Parameters
+    ----------
+    path : str or pathlib.Path, optional
+        Custom JSON file path. Defaults to the bundled
+        ``omm_cph/data/amber14sb_tip3p_calibrated.json`` library.
+
+    Returns
+    -------
+    ParameterLibrary
+        Calibrated Amber ff14SB + TIP3P parameter library.
     """
     lib_path = (
         Path(path)

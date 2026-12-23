@@ -1,12 +1,8 @@
-"""System preparation and ConstantPHForce builder (phbuilder-style workflow).
+"""System preparation and ``ConstantPHForce`` builder.
 
-Automates:
-- Registering 2-state and multisite titratable residues from CHARMM36m parameters
-- Discovering and registering all scaled 1-4 exceptions touching titratable atoms
-- Inserting/repurposing charge-neutralizing proton buffer (``BUF``) particles
-  with Buslaev et al. (2022) water-specific LJ parameters
-- Lowering ASP/GLU carboxyl C-O-H dihedral barriers (Buslaev et al., 2022)
-- Assembling and verifying charge-neutral ``ConstantPHForce`` instances
+Automates titratable residue registration, scaled 1--4 exception discovery,
+proton-buffer (``BUF``) particle insertion, carboxyl dihedral barrier lowering,
+and charge-neutral ``ConstantPHForce`` assembly.
 """
 
 from __future__ import annotations
@@ -211,21 +207,29 @@ class ConstantPHBuilder:
     ) -> SiteMetadata:
         """Register a titratable residue from an OpenMM ``Topology`` residue.
 
-        Args:
-            topology: OpenMM ``Topology`` containing ``residue``.
-            residue: OpenMM ``Residue`` object.
-            type_name: Optional override for the parameter library type name
-                (e.g. ``"ASP"``, ``"GLU"``, ``"HIS"``). Inferred from
-                ``residue.name`` when omitted.
-            initial_lambdas: Initial lambda coordinates. Defaults to ``[0.0]``
-                for 2-state residues and ``[1.0, 0.0, ...]`` for multisite.
-            barrier: Double-well biasing barrier height in kJ/mol. Defaults to
-                ``res_type.default_barrier`` (``5.0`` for 2-state, ``2.5`` per
-                coordinate for 3-state ``HIS``).
-            charge_constraint_group: Charge-neutrality constraint group index.
+        Parameters
+        ----------
+        topology : openmm.app.Topology
+            Topology containing ``residue``.
+        residue : openmm.app.Residue
+            Residue instance to register.
+        type_name : str, optional
+            Override for the parameter-library type name (for example,
+            ``"ASP"``, ``"GLU"``, or ``"HIS"``). Inferred from ``residue.name``
+            when omitted.
+        initial_lambdas : sequence of float, optional
+            Initial :math:`\\lambda` coordinates. Defaults to ``[0.0]`` for
+            two-state residues and ``[1.0, 0.0, ...]`` for multisite residues.
+        barrier : float, optional
+            Double-well barrier height in kJ/mol. Defaults to
+            ``res_type.default_barrier``.
+        charge_constraint_group : int, optional
+            Charge-neutrality constraint group index (default ``0``).
 
-        Returns:
-            Registered ``SiteMetadata`` instance.
+        Returns
+        -------
+        SiteMetadata
+            Metadata describing the registered site.
         """
         res_type = self.library.resolve_residue_type(type_name or residue.name)
         resolved_names, particle_indices, missing = self._resolve_residue_atoms(
@@ -746,13 +750,27 @@ class ConstantPHBuilder:
         residue_indices: Optional[Collection[int]] = None,
         target_barrier_kj: float = 4.0,
     ) -> int:
-        """Lower ASP/GLU C-O-H dihedral barriers for fast syn/anti sampling (Buslaev et al. 2022).
+        """Lower ASP and GLU carboxyl C--O--H dihedral barriers for fast syn/anti sampling.
 
-        Identifies ``PeriodicTorsionForce`` entries centered on carboxyl C-O bonds
-        with terminal carboxyl hydrogens (``HD1``/``HD2`` for ASP, ``HE1``/``HE2``
-        for GLU) and caps their barrier height ``k`` at ``target_barrier_kj``.
+        Identifies ``PeriodicTorsionForce`` terms centered on carboxyl C--O bonds
+        with terminal carboxyl hydrogens (``HD1``/``HD2`` for ``ASP``,
+        ``HE1``/``HE2`` for ``GLU``) and caps their barrier height ``k`` at
+        ``target_barrier_kj``.
 
-        Returns:
+        Parameters
+        ----------
+        system : openmm.System
+            System containing ``PeriodicTorsionForce`` instances.
+        topology : openmm.app.Topology
+            Molecular topology corresponding to ``system``.
+        residue_indices : collection of int, optional
+            If provided, restrict modifications to these residue indices.
+        target_barrier_kj : float, optional
+            Maximum barrier height in kJ/mol (default ``4.0``).
+
+        Returns
+        -------
+        int
             Number of modified torsion terms.
         """
         import openmm
@@ -808,8 +826,24 @@ class ConstantPHBuilder:
     ) -> Tuple[Any, List[SiteMetadata]]:
         """Assemble ``ConstantPHForce``, verify charge neutrality, and attach to ``system``.
 
-        Returns:
-            Tuple ``(cph_force, site_metadata_list)``.
+        Parameters
+        ----------
+        system : openmm.System
+            OpenMM system to attach the force to.
+        topology : openmm.app.Topology
+            Molecular topology matching ``system``.
+        nonbonded_force : openmm.NonbondedForce
+            Nonbonded force whose charges and 1--4 exceptions are coupled to
+            ``ConstantPHForce``.
+        coulomb14_scale : float, optional
+            1--4 Coulomb scaling factor. Defaults to ``self.library.coulomb14_scale``.
+        attach_to_system : bool, optional
+            If ``True``, call ``system.addForce(cph_force)`` (default ``True``).
+
+        Returns
+        -------
+        tuple of (openmm.ConstantPHForce, list of SiteMetadata)
+            Configured constant-pH force and registered site metadata.
         """
         import openmm
 

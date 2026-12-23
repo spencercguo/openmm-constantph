@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
-"""Protein pKa validation benchmark driver for OpenMM scalable Constant-pH MD.
+"""Protein pKa validation benchmark driver for OpenMM constant-pH molecular dynamics.
 
-Prepares a protonated solvated protein (default benchmarks: Cardiotoxin V ``1CVO``,
-BBL ``1W4H``, or HEWL ``2LZT``, or any user-supplied PDB file) with CHARMM36m + TIP3P,
-registers titratable residues and collective ``BUF`` particles via ``ConstantPHBuilder``,
-runs either pH-REMD (``PHReplicaExchange``) or an independent pH titration series
-(``ConstantPHSimulation.run_ph_series``), fits per-residue Henderson-Hasselbalch / Hill
-pKa curves, and reports RMSE/MAE against experimental reference pKa values.
+Prepares a protonated, solvated protein (default benchmarks: Cardiotoxin V
+``1CVO``, BBL ``1W4H``, or HEWL ``2LZT``, or any user-supplied PDB file) with
+CHARMM36m or Amber ff14SB + TIP3P, registers titratable residues and collective
+``BUF`` particles via ``ConstantPHBuilder``, runs either pH replica-exchange
+molecular dynamics (``PHReplicaExchange``) or an independent pH titration series
+(``ConstantPHSimulation.run_ph_series``), fits per-residue Henderson--Hasselbalch
+or Hill pKa curves, and reports RMSE and MAE against experimental pKa values.
 """
 
 from __future__ import annotations
