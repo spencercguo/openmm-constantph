@@ -6,16 +6,27 @@ build-backend = "setuptools.build_meta"
 name = "omm_cph"
 version = "0.1.0"
 description = "End-to-end scalable constant-pH molecular dynamics workflow for OpenMM (Aho et al., JCTC 2022)"
-readme = "docs/ARCHITECTURE.md"
+readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
     "numpy>=1.24",
     "scipy>=1.10",
 ]
 
+[project.urls]
+Homepage = "https://github.com/spencercguo/openmm-constantph"
+Documentation = "https://spencercguo.github.io/openmm-constantph/"
+Repository = "https://github.com/spencercguo/openmm-constantph"
+"OpenMM Fork" = "https://github.com/spencercguo/openmm/tree/cphmd-aho2022"
+
 [project.optional-dependencies]
 dev = [
     "pytest>=7.0",
+]
+docs = [
+    "sphinx>=7.0",
+    "breathe>=4.35",
+    "furo>=2024.1",
 ]
 
 [tool.setuptools.packages.find]
@@ -45,6 +56,9 @@ cython = ">=3.0"
 numpy = ">=1.24"
 scipy = ">=1.10"
 pytest = ">=7.0"
+sphinx = ">=7.0"
+breathe = ">=4.35"
+furo = ">=2024.1"
 setuptools = ">=68.0"
 wheel = "*"
 pip = "*"
@@ -69,6 +83,7 @@ calibrate = { cmd = "python scripts/calibrate_charmm36m.py", description = "Run 
 calibrate-compound = { cmd = "python scripts/calibrate_compound.py", description = "Run force-field-agnostic model-compound or custom ligand TI/IBR calibration and validation" }
 benchmark-protein = { cmd = "python scripts/benchmark_protein_pka.py", description = "Run protein pKa validation benchmark (Cardiotoxin V, BBL, or HEWL)" }
 profile-cuda = { cmd = "python scripts/profile_cuda_cphmd.py", description = "Run GPU/CUDA ConstantPHForce kernel ablation and optional nsys profiler" }
+docs = { cmd = "bash -c 'mkdir -p docs/_build/doxygen && (cd docs && doxygen Doxyfile) && sphinx-build -b html docs docs/_build/html -W --keep-going'", description = "Build HTML documentation with Doxygen and Sphinx" }
 
 [tool.pixi.target.osx-arm64.tasks]
 test = { cmd = "bash -c 'OMM_CPH_PLATFORMS=\"${OMM_CPH_PLATFORMS:-Reference,CPU,OpenCL,Metal}\" pytest -v tests/ \"$@\"' --", description = "Run full multi-platform test suite (Reference, CPU, OpenCL, Metal)" }
