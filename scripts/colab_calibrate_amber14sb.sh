@@ -20,9 +20,11 @@
 #   TI_PROD_STEPS=100000       # 200 ps/window
 #   IBR_ROUNDS=3
 #   IBR_ROUNDS_MULTISITE=4
-#   IBR_PROD_STEPS=500000      # 1.0 ns/round
-#   VAL_PROD_STEPS=1000000     # 2.0 ns/pH
-#   VAL_POLISH_ROUNDS=2        # Post-validation linear-offset polish rounds if |err| > VAL_PKA_TOL
+#   IBR_PROD_STEPS=500000            # 1.0 ns/round (2-state)
+#   IBR_PROD_STEPS_MULTISITE=1000000 # 2.0 ns/round (3-state HIS)
+#   VAL_PROD_STEPS=1000000           # 2.0 ns/pH (2-state)
+#   VAL_PROD_STEPS_MULTISITE=2000000 # 4.0 ns/pH (3-state HIS)
+#   VAL_POLISH_ROUNDS=3              # Post-validation bracketed linear-offset polish rounds if |err| > VAL_PKA_TOL
 #   VAL_PKA_TOL=0.25           # Model-compound |pKa error| gate (pH units) before protein benchmarks
 #   REMD_CYCLES=2000           # 2000 x 500 steps = 2.0 ns/replica
 #   FORCE_REBUILD=0
@@ -70,9 +72,11 @@ IBR_ROUNDS="${IBR_ROUNDS:-3}"
 IBR_ROUNDS_MULTISITE="${IBR_ROUNDS_MULTISITE:-4}"
 IBR_EQUIL_STEPS="${IBR_EQUIL_STEPS:-15000}"
 IBR_PROD_STEPS="${IBR_PROD_STEPS:-500000}"
+IBR_PROD_STEPS_MULTISITE="${IBR_PROD_STEPS_MULTISITE:-1000000}"
 VAL_EQUIL_STEPS="${VAL_EQUIL_STEPS:-25000}"
 VAL_PROD_STEPS="${VAL_PROD_STEPS:-1000000}"
-VAL_POLISH_ROUNDS="${VAL_POLISH_ROUNDS:-2}"
+VAL_PROD_STEPS_MULTISITE="${VAL_PROD_STEPS_MULTISITE:-2000000}"
+VAL_POLISH_ROUNDS="${VAL_POLISH_ROUNDS:-3}"
 VAL_PKA_TOL="${VAL_PKA_TOL:-0.25}"
 REMD_CYCLES="${REMD_CYCLES:-2000}"
 
@@ -155,7 +159,7 @@ if [[ "${RUN_CALIBRATE}" == "1" ]]; then
             mkdir -p "$(dirname "${REPORT_JSON}")"
             cp "${SEED_REPORT_JSON}" "${REPORT_JSON}"
         fi
-        echo "Seeded verified BUF/TYR/GLU/LYS/CYS calibrations from ${SEED_LIB} (reused via --resume)."
+        echo "Seeded verified BUF/ASP/TYR/GLU/LYS/CYS calibrations from ${SEED_LIB} (reused via --resume)."
     fi
     CALIBRATE_ARGS=(
         --forcefield amber14sb
@@ -168,8 +172,10 @@ if [[ "${RUN_CALIBRATE}" == "1" ]]; then
         --ibr-rounds-multisite "${IBR_ROUNDS_MULTISITE}"
         --ibr-equil-steps "${IBR_EQUIL_STEPS}"
         --ibr-prod-steps "${IBR_PROD_STEPS}"
+        --ibr-prod-steps-multisite "${IBR_PROD_STEPS_MULTISITE}"
         --val-equil-steps "${VAL_EQUIL_STEPS}"
         --val-prod-steps "${VAL_PROD_STEPS}"
+        --val-prod-steps-multisite "${VAL_PROD_STEPS_MULTISITE}"
         --val-polish-rounds "${VAL_POLISH_ROUNDS}"
         --val-pka-tol "${VAL_PKA_TOL}"
         --fail-on-val-error

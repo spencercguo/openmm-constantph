@@ -800,18 +800,17 @@ def test_amber14sb_library_charges_and_14_scale():
     ]:
         assert lib.resolve_residue_type(alias).name == canon
 
-    # Verify bundled BUF+TYR+GLU+LYS+CYS seed matches sidechain-only atom lists
+    # Verify bundled BUF+ASP+TYR+GLU+LYS+CYS seed matches sidechain-only atom lists
     seed_path = Path(__file__).resolve().parent.parent / "omm_cph" / "data" / "amber14sb_tip3p_seed.json"
     seed = load_parameter_library(seed_path)
     assert seed.buffer.calibrated is True
     assert len(seed.buffer.dvdl_coefficients) > 1
-    for rname in ("TYR", "GLU", "LYS", "CYS"):
+    for rname in ("ASP", "TYR", "GLU", "LYS", "CYS"):
         assert seed.residues[rname].calibrated is True
         assert len(seed.residues[rname].states[0].dvdl_coefficients) > 1
         assert seed.residues[rname].atom_names == lib.residues[rname].atom_names
-    for rname in ("ASP", "HIS"):
-        assert seed.residues[rname].calibrated is False
-        assert seed.residues[rname].atom_names == lib.residues[rname].atom_names
+    assert seed.residues["HIS"].calibrated is False
+    assert seed.residues["HIS"].atom_names == lib.residues["HIS"].atom_names
 
 
 def test_apply_validation_pka_offset():
@@ -850,6 +849,43 @@ def test_apply_validation_pka_offset():
     # HID and HIE coefficients are untouched (tautomer ratio preserved)
     assert his.states[1].dvdl_coefficients == [4.0, 5.0, 6.0]
     assert his.states[2].dvdl_coefficients == [0.0, 0.0, 0.0]
+
+
+def test_compute_bracketed_polish_step_prevents_oscillation():
+    """Verify bracketed secant polish stays strictly inside opposite-sign brackets."""
+    import sys
+    from pathlib import Path
+
+    scripts_dir = str(Path(__file__).resolve().parent.parent / "scripts")
+    if scripts_dir not in sys.path:
+        sys.path.insert(0, scripts_dir)
+    from calibrate_compound import compute_bracketed_polish_step
+
+    lib = default_amber14sb_library()
+    his = lib.resolve_residue_type("HIS")
+    kT_ln10 = 8.31446261815324e-3 * 300.0 * math.log(10.0)
+
+    # Round 1 (single sign): damped theoretical step (-0.65 * kT*ln10 * err)
+    dc1, strat1 = compute_bracketed_polish_step(his, [(262.535, +0.312)], temperature=300.0, round_index=1)
+    assert strat1 == "damping=0.65"
+    assert dc1 == pytest.approx(-0.65 * kT_ln10 * 0.312, rel=1e-9)
+
+    # Round 2 (sign flip, replicating the H100 HIS run): must stay strictly inside (261.014, 262.535)
+    dc2, strat2 = compute_bracketed_polish_step(
+        his, [(262.535, +0.312), (261.014, -0.565)], temperature=300.0, round_index=2
+    )
+    assert strat2.startswith("bracketed-secant")
+    target_c0 = 261.014 + dc2
+    assert 261.014 < target_c0 < 262.535
+    # Clamped alpha=0.565/(0.565+0.312) ~ 0.644 -> target ~ 261.994
+    assert target_c0 == pytest.approx(261.014 + (0.565 / (0.565 + 0.312)) * (262.535 - 261.014), rel=1e-6)
+
+    # Extreme noisy sign flip: alpha clamped to [0.25, 0.75] so it never pins to an endpoint
+    dc3, strat3 = compute_bracketed_polish_step(
+        his, [(262.5, +0.05), (261.0, -5.0)], temperature=300.0, round_index=2
+    )
+    assert strat3 == "bracketed-secant(alpha=0.75)"
+    assert 261.0 + dc3 == pytest.approx(261.0 + 0.75 * 1.5, rel=1e-9)
 
 
 def test_calibrated_charmm36m_library_loads_all_residues():

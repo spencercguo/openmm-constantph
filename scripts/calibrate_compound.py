@@ -782,6 +782,52 @@ def apply_validation_pka_offset(
     return delta_c
 
 
+def compute_bracketed_polish_step(
+    res_type: TitratableResidueType,
+    history: Sequence[Tuple[float, float]],
+    temperature: float = 300.0,
+    round_index: int = 1,
+) -> Tuple[float, str]:
+    """Compute a sign-flip-safe linear-offset step ``delta_c`` (kJ/mol) from validation history.
+
+    Args:
+        res_type: Titratable residue type being polished.
+        history: Sequence of ``(c0_last, pka_error)`` observations, newest last.
+        temperature: Temperature in Kelvin.
+        round_index: 1-based polish round index.
+
+    Returns:
+        Tuple ``(delta_c_kj, strategy_label)`` where ``delta_c_kj`` is to be added to
+        ``res_type.states[0].dvdl_coefficients[-1]``.
+    """
+    if not history:
+        raise ValueError("history must contain at least one (c0, pka_error) observation")
+    curr_c0, curr_err = float(history[-1][0]), float(history[-1][1])
+    if not math.isfinite(curr_err):
+        raise ValueError(f"pka_error must be finite, got {curr_err}")
+
+    neg_pts = [(float(c), float(e)) for c, e in history if math.isfinite(e) and e < 0.0]
+    pos_pts = [(float(c), float(e)) for c, e in history if math.isfinite(e) and e > 0.0]
+
+    # Once both error signs have been observed, use a clamped secant interpolation
+    # strictly inside the tightest opposite-sign bracket so noise cannot cause oscillation.
+    if neg_pts and pos_pts:
+        c_neg, e_neg = min(neg_pts, key=lambda pair: abs(pair[1]))
+        c_pos, e_pos = min(pos_pts, key=lambda pair: abs(pair[1]))
+        if abs(c_pos - c_neg) > 1e-12:
+            alpha = abs(e_neg) / (abs(e_neg) + abs(e_pos))
+            alpha = min(0.75, max(0.25, alpha))
+            target_c0 = c_neg + alpha * (c_pos - c_neg)
+            return float(target_c0 - curr_c0), f"bracketed-secant(alpha={alpha:.2f})"
+
+    schedule = (0.65, 0.50, 0.40) if res_type.is_multisite else (0.75, 0.60, 0.45)
+    damping = schedule[min(max(1, int(round_index)) - 1, len(schedule) - 1)]
+    kT_ln10 = 8.31446261815324e-3 * float(temperature) * math.log(10.0)
+    sign = -1.0 if res_type.is_multisite else 1.0
+    delta_c = sign * damping * kT_ln10 * curr_err
+    return float(delta_c), f"damping={damping:.2f}"
+
+
 def validate_model_compound(
     res_name: str,
     lib: ParameterLibrary,
@@ -1020,8 +1066,20 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     )
     parser.add_argument("--ibr-equil-steps", type=int, default=5000, help="IBR equilibration steps per round (default: 5000).")
     parser.add_argument("--ibr-prod-steps", type=int, default=120000, help="IBR production steps per round (default: 120000).")
+    parser.add_argument(
+        "--ibr-prod-steps-multisite",
+        type=int,
+        default=None,
+        help="Optional override for multisite IBR production steps per round (defaults to --ibr-prod-steps).",
+    )
     parser.add_argument("--val-equil-steps", type=int, default=5000, help="Validation equilibration steps per pH (default: 5000).")
     parser.add_argument("--val-prod-steps", type=int, default=150000, help="Validation production steps per pH (default: 150000).")
+    parser.add_argument(
+        "--val-prod-steps-multisite",
+        type=int,
+        default=None,
+        help="Optional override for multisite validation production steps per pH (defaults to --val-prod-steps).",
+    )
     parser.add_argument("--sample-interval", type=int, default=100, help="Steps between lambda/dvdl samples (default: 100).")
     parser.add_argument("--degree-buf", type=int, default=4, help="1D polynomial degree for BUF (default: 4).")
     parser.add_argument("--degree-1d", type=int, default=5, help="1D TI polynomial degree for 2-state species (default: 5).")
@@ -1178,7 +1236,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                         else args.ibr_rounds
                     ),
                     ibr_equil_steps=args.ibr_equil_steps,
-                    ibr_prod_steps=args.ibr_prod_steps,
+                    ibr_prod_steps=(
+                        args.ibr_prod_steps_multisite
+                        if args.ibr_prod_steps_multisite is not None
+                        else args.ibr_prod_steps
+                    ),
                     sample_interval=args.sample_interval,
                     max_degree=args.degree_multisite,
                     ibr_degree=args.ibr_degree_multisite,
@@ -1207,7 +1269,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     ti_prod_steps=args.ti_prod_steps,
                     ibr_rounds=args.ibr_rounds,
                     ibr_equil_steps=args.ibr_equil_steps,
-                    ibr_prod_steps=args.ibr_prod_steps,
+                    ibr_prod_steps=(
+                        args.ibr_prod_steps_multisite
+                        if args.ibr_prod_steps_multisite is not None
+                        else args.ibr_prod_steps
+                    ),
                     sample_interval=args.sample_interval,
                     degree=args.degree_1d,
                     ibr_degree=args.ibr_degree,
@@ -1241,6 +1307,11 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     f"Re-validating {key} despite --resume (previous pka_error={prev_err} exceeds tol={val_tol:.2f}).",
                     flush=True,
                 )
+            val_prod_steps_eff = (
+                args.val_prod_steps_multisite
+                if (res_type.is_multisite and args.val_prod_steps_multisite is not None)
+                else args.val_prod_steps
+            )
             val_res = validate_model_compound(
                 res_name=key,
                 lib=lib,
@@ -1255,7 +1326,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 dt_ps=args.dt_ps,
                 n_buffers=args.n_buffers,
                 val_equil_steps=args.val_equil_steps,
-                val_prod_steps=args.val_prod_steps,
+                val_prod_steps=val_prod_steps_eff,
                 sample_interval=args.sample_interval,
                 use_barostat=use_barostat,
                 npt_equil_steps=args.npt_equil_steps,
@@ -1267,26 +1338,39 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                 barrier_kj=args.barrier_kj,
             )
             polish_history: List[Dict[str, Any]] = []
+            c0_obs: List[Tuple[float, float]] = []
+            best_coeffs: List[List[float]] = [list(st.dvdl_coefficients) for st in res_type.states]
+            best_val_res: Dict[str, Any] = val_res
+            best_abs_err = (
+                abs(float(val_res["pka_error"]))
+                if val_res.get("pka_error") is not None and math.isfinite(float(val_res["pka_error"]))
+                else float("inf")
+            )
             for p_round in range(1, max_polish + 1):
                 pka_err = val_res.get("pka_error")
                 if pka_err is None or not math.isfinite(float(pka_err)):
                     break
                 if abs(float(pka_err)) <= val_tol:
                     break
-                damping = 0.85 if p_round == 1 else 0.75
-                delta_c = apply_validation_pka_offset(
-                    res_type, float(pka_err), temperature=args.temperature, damping=damping
+                coeffs0 = list(res_type.states[0].dvdl_coefficients)
+                if not coeffs0:
+                    coeffs0 = [0.0]
+                c0_obs.append((float(coeffs0[-1]), float(pka_err)))
+                delta_c, strategy = compute_bracketed_polish_step(
+                    res_type, c0_obs, temperature=args.temperature, round_index=p_round
                 )
+                coeffs0[-1] = float(coeffs0[-1]) + delta_c
+                res_type.states[0].dvdl_coefficients = coeffs0
                 print(
                     f"  [{key}] Validation |err|={abs(float(pka_err)):.3f} > {val_tol:.2f}; "
                     f"polish round {p_round}/{max_polish}: applied delta_c={delta_c:+.3f} kJ/mol "
-                    f"(damping={damping:.2f}) and re-validating on a fresh box...",
+                    f"({strategy}) and re-validating on a fresh box...",
                     flush=True,
                 )
                 polish_history.append({
                     "round": p_round,
                     "pre_pka_error": float(pka_err),
-                    "damping": damping,
+                    "strategy": strategy,
                     "delta_c_kj": float(delta_c),
                 })
                 val_res = validate_model_compound(
@@ -1303,7 +1387,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     dt_ps=args.dt_ps,
                     n_buffers=args.n_buffers,
                     val_equil_steps=args.val_equil_steps,
-                    val_prod_steps=args.val_prod_steps,
+                    val_prod_steps=val_prod_steps_eff,
                     sample_interval=args.sample_interval,
                     use_barostat=use_barostat,
                     npt_equil_steps=args.npt_equil_steps,
@@ -1314,7 +1398,29 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
                     target_residue_index=args.target_residue_index,
                     barrier_kj=args.barrier_kj,
                 )
+                new_err = val_res.get("pka_error")
+                if new_err is not None and math.isfinite(float(new_err)):
+                    if abs(float(new_err)) < best_abs_err:
+                        best_abs_err = abs(float(new_err))
+                        best_coeffs = [list(st.dvdl_coefficients) for st in res_type.states]
+                        best_val_res = val_res
             if polish_history:
+                final_err = val_res.get("pka_error")
+                final_abs = (
+                    abs(float(final_err))
+                    if final_err is not None and math.isfinite(float(final_err))
+                    else float("inf")
+                )
+                if best_abs_err < final_abs:
+                    for st, bc in zip(res_type.states, best_coeffs):
+                        st.dvdl_coefficients = list(bc)
+                    val_res = dict(best_val_res)
+                    val_res["restored_best_polish"] = True
+                    print(
+                        f"  [{key}] Restored best validation parameters across polish rounds "
+                        f"(|err|={best_abs_err:.3f} vs final {final_abs:.3f} pH units).",
+                        flush=True,
+                    )
                 val_res["polish_history"] = polish_history
                 if key in report["calibration"]:
                     if res_type.is_multisite:

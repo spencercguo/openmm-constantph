@@ -57,7 +57,12 @@
           },
           "reference_pka": 3.65,
           "dvdl_coefficients": [
-            0.0
+            -807.2538688298296,
+            1224.22782494659,
+            -475.67568503993414,
+            -1.9697868979915958,
+            -411.69498414853086,
+            52.197426208500524
           ]
         }
       ],
@@ -67,7 +72,7 @@
         "ASPP"
       ],
       "default_barrier": 5.0,
-      "calibrated": false
+      "calibrated": true
     },
     "GLU": {
       "name": "GLU",
@@ -452,9 +457,10 @@
     "lower_carboxyl": true,
     "platform": "CUDA",
     "charge_convention": "sidechain_only_fixed_backbone",
-    "seeded_from": "amber14sb_sidechain_run2_buf_tyr_glu_lys_cys",
+    "seeded_from": "amber14sb_sidechain_run2_plus_h100_asp",
     "seeded_species": [
       "BUF",
+      "ASP",
       "TYR",
       "GLU",
       "LYS",
