@@ -6,10 +6,6 @@ construction, parameter management, model-compound calibration, simulation
 execution, pH replica-exchange molecular dynamics (pH-REMD), and titration
 analysis.
 
-.. contents:: Modules
-   :local:
-   :depth: 1
-
 System builder (``omm_cph.builder``)
 ------------------------------------
 
