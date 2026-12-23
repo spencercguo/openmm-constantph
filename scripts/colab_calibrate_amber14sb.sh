@@ -81,9 +81,9 @@ VAL_PKA_TOL="${VAL_PKA_TOL:-0.25}"
 REMD_CYCLES="${REMD_CYCLES:-2000}"
 
 REPO_OUTPUT_LIB="${REPO_ROOT}/omm_cph/data/amber14sb_tip3p_calibrated.json"
-REPO_REPORT_JSON="${REPO_ROOT}/docs/calibration_amber14sb_report.json"
+REPO_REPORT_JSON="${REPO_ROOT}/benchmarks/calibration_amber14sb_report.json"
 SEED_LIB="${REPO_ROOT}/omm_cph/data/amber14sb_tip3p_seed.json"
-SEED_REPORT_JSON="${REPO_ROOT}/docs/calibration_amber14sb_seed_report.json"
+SEED_REPORT_JSON="${REPO_ROOT}/benchmarks/calibration_amber14sb_seed_report.json"
 
 if [[ -z "${SAVE_DIR:-}" && -d "/content/drive/MyDrive" ]]; then
     SAVE_DIR="/content/drive/MyDrive/openmm-constantph/amber14sb_sidechain_v2"
@@ -233,7 +233,7 @@ run_protein() {
         --library "${lib_arg}" \
         --remd-cycles "${REMD_CYCLES}" \
         --output-dir "${out_dir}"
-    cp "${report_file}" "${REPO_ROOT}/docs/pka_report_${bench}_amber14sb.json"
+    cp "${report_file}" "${REPO_ROOT}/benchmarks/pka_report_${bench}_amber14sb.json"
 }
 
 if [[ "${RUN_1CVO}" == "1" ]]; then

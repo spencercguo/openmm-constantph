@@ -13,7 +13,7 @@ call/sync counts for fixed-charge vs. 1-site vs. 50-site CpHMD.
 
 Example usage:
     pixi run profile-cuda -- --platform CUDA --n-waters 3000 6000 --steps 2000 --nsys \\
-        --json-out docs/cuda_profile_report.json
+        --json-out benchmarks/cuda_profile_report.json
 """
 
 from __future__ import annotations

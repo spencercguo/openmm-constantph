@@ -146,7 +146,7 @@ if [[ "${RUN_PROFILE}" == "1" ]]; then
             --warmup-steps 200 \
             "${NSYS_FLAG[@]}" \
             --json-out "${PROFILE_JSON}"
-        cp "${PROFILE_JSON}" "${REPO_ROOT}/docs/cuda_profile_report.json"
+        cp "${PROFILE_JSON}" "${REPO_ROOT}/benchmarks/cuda_profile_report.json"
     fi
 fi
 
@@ -157,8 +157,8 @@ REPORT_JSON="${SAVE_DIR}/calibration_charmm36m_report.json"
 LIB_JSON="${REPO_ROOT}/omm_cph/data/charmm36m_tip3p_calibrated.json"
 if [[ "${RUN_VAL_POLISH}" == "1" ]]; then
     echo "=== [Stage 2/4] Running Model-Compound Validation Polish (${VAL_RESIDUES}) ==="
-    if [[ ! -f "${REPORT_JSON}" && -f "${REPO_ROOT}/docs/calibration_charmm36m_report.json" ]]; then
-        cp "${REPO_ROOT}/docs/calibration_charmm36m_report.json" "${REPORT_JSON}"
+    if [[ ! -f "${REPORT_JSON}" && -f "${REPO_ROOT}/benchmarks/calibration_charmm36m_report.json" ]]; then
+        cp "${REPO_ROOT}/benchmarks/calibration_charmm36m_report.json" "${REPORT_JSON}"
     fi
     read -r -a VAL_ARRAY <<< "${VAL_RESIDUES}"
     pixi run calibrate -- \
@@ -173,7 +173,7 @@ if [[ "${RUN_VAL_POLISH}" == "1" ]]; then
         --output-lib "${SAVE_DIR}/charmm36m_tip3p_calibrated.json" \
         --report-json "${REPORT_JSON}" \
         --residues "${VAL_ARRAY[@]}"
-    cp "${REPORT_JSON}" "${REPO_ROOT}/docs/calibration_charmm36m_report.json"
+    cp "${REPORT_JSON}" "${REPO_ROOT}/benchmarks/calibration_charmm36m_report.json"
 fi
 
 # ---------------------------------------------------------------------------
@@ -193,7 +193,7 @@ if [[ "${RUN_BBL}" == "1" ]]; then
             --library "${LIB_JSON}" \
             --remd-cycles "${REMD_CYCLES}" \
             --output-dir "${BBL_DIR}"
-        cp "${BBL_DIR}/pka_report_bbl.json" "${REPO_ROOT}/docs/pka_report_bbl.json"
+        cp "${BBL_DIR}/pka_report_bbl.json" "${REPO_ROOT}/benchmarks/pka_report_bbl.json"
     fi
 fi
 
@@ -214,7 +214,7 @@ if [[ "${RUN_HEWL}" == "1" ]]; then
             --library "${LIB_JSON}" \
             --remd-cycles "${REMD_CYCLES}" \
             --output-dir "${HEWL_DIR}"
-        cp "${HEWL_DIR}/pka_report_hewl.json" "${REPO_ROOT}/docs/pka_report_hewl.json"
+        cp "${HEWL_DIR}/pka_report_hewl.json" "${REPO_ROOT}/benchmarks/pka_report_hewl.json"
     fi
 fi
 

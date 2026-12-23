@@ -815,7 +815,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     parser.add_argument(
         "--report-json",
         type=Path,
-        default=Path("docs/calibration_charmm36m_report.json"),
+        default=Path("benchmarks/calibration_charmm36m_report.json"),
         help="Output JSON diagnostics & validation report.",
     )
     args = parser.parse_args(argv)

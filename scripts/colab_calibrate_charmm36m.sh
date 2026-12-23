@@ -22,7 +22,7 @@
 #   IBR_PROD_STEPS=500000     # 1.0 ns/round -> 3.0 ns IBR per residue
 #   VAL_PROD_STEPS=1000000    # 2.0 ns/pH -> 6.0 ns validation per residue
 #   OUTPUT_LIB=omm_cph/data/charmm36m_tip3p_calibrated.json
-#   REPORT_JSON=docs/calibration_charmm36m_report.json
+#   REPORT_JSON=benchmarks/calibration_charmm36m_report.json
 #   SAVE_DIR=/content/drive/MyDrive/openmm-constantph  # Auto-detected if Google Drive is mounted
 
 set -euo pipefail
@@ -61,7 +61,7 @@ IBR_PROD_STEPS="${IBR_PROD_STEPS:-500000}"
 VAL_EQUIL_STEPS="${VAL_EQUIL_STEPS:-25000}"
 VAL_PROD_STEPS="${VAL_PROD_STEPS:-1000000}"
 REPO_OUTPUT_LIB="${REPO_ROOT}/omm_cph/data/charmm36m_tip3p_calibrated.json"
-REPO_REPORT_JSON="${REPO_ROOT}/docs/calibration_charmm36m_report.json"
+REPO_REPORT_JSON="${REPO_ROOT}/benchmarks/calibration_charmm36m_report.json"
 
 # Auto-detect mounted Google Drive on Colab so per-residue checkpoints survive disconnects
 if [[ -z "${SAVE_DIR:-}" && -d "/content/drive/MyDrive" ]]; then

@@ -1130,8 +1130,8 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
     if args.report_json is None:
         default_rep = {
-            "charmm36m": Path("docs/calibration_charmm36m_report.json"),
-            "amber14sb": Path("docs/calibration_amber14sb_report.json"),
+            "charmm36m": Path("benchmarks/calibration_charmm36m_report.json"),
+            "amber14sb": Path("benchmarks/calibration_amber14sb_report.json"),
             "custom": Path("calibration_custom_report.json"),
         }[args.forcefield]
         report_json = default_rep
